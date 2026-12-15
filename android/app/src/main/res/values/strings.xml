@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">FBE Mobile</string>
+    <string name="title_activity_main">FBE Mobile</string>
+    <string name="package_name">com.fbemobile.app</string>
+    <string name="custom_url_scheme">com.fbemobile.app</string>
+</resources>

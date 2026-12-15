@@ -1,0 +1,22 @@
+{
+    "compilerOptions": {
+        "target": "ESNext",
+        "module": "ESNext",
+        "skipLibCheck": true,
+
+        /* Bundler mode */
+        "moduleResolution": "bundler",
+        "allowImportingTsExtensions": true,
+        "isolatedModules": true,
+        "moduleDetection": "force",
+        "noEmit": true,
+
+        // "strict": true, // TODO: enable
+
+        "paths": {
+            "@fbe/*": ["./packages/*/src/index.ts"]
+        },
+
+        "types": ["vite/client", "typed-factorio/prototype"]
+    }
+}

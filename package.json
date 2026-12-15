@@ -1,0 +1,43 @@
+{
+    "private": true,
+    "workspaces": [
+        "packages/editor",
+        "packages/website"
+    ],
+    "scripts": {
+        "start:website": "npm --workspace=@fbe/website run start",
+        "preview:website": "npm --workspace=@fbe/website run preview",
+        "build:website": "npm --workspace=@fbe/website run build",
+        "build:app": "npm --workspace=@fbe/website run build -- --mode app && cap sync",
+        "android": "npm run build:app && cap open android",
+        "ios": "npm run build:app && cap open ios",
+        "assets": "capacitor-assets generate --iconBackgroundColor '#303030' --iconBackgroundColorDark '#303030' --splashBackgroundColor '#303030' --splashBackgroundColorDark '#303030'",
+        "type-check": "tsc",
+        "lint": "eslint .",
+        "lint:fix": "eslint . --fix",
+        "format": "prettier . --check",
+        "format:fix": "prettier . --write"
+    },
+    "devDependencies": {
+        "@capacitor/assets": "4.0.0",
+        "@capacitor/cli": "9.2.0",
+        "@eslint/js": "9.36.0",
+        "eslint": "9.36.0",
+        "prettier": "3.6.2",
+        "typescript": "5.9.2",
+        "typescript-eslint": "8.44.1"
+    },
+    "dependencies": {
+        "@capacitor/android": "9.2.0",
+        "@capacitor/app": "9.0.2",
+        "@capacitor/clipboard": "9.0.2",
+        "@capacitor/core": "9.2.0",
+        "@capacitor/filesystem": "9.0.0",
+        "@capacitor/ios": "9.2.0",
+        "@capacitor/share": "9.0.2"
+    },
+    "name": "fbe-mobile",
+    "engines": {
+        "node": ">=24"
+    }
+}

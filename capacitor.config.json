@@ -1,0 +1,20 @@
+{
+    "appId": "com.fbemobile.app",
+    "appName": "FBE Mobile",
+    "webDir": "packages/website/dist",
+    "backgroundColor": "#303030",
+    "android": {
+        "backgroundColor": "#303030"
+    },
+    "ios": {
+        "backgroundColor": "#303030",
+        "contentInset": "never"
+    },
+    "plugins": {
+        "SystemBars": {
+            "insetsHandling": "css",
+            "style": "DARK",
+            "initialViewportFitValueHint": "cover"
+        }
+    }
+}

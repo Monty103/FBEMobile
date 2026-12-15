@@ -1,0 +1,590 @@
+import { isMobile } from 'pixi.js'
+import type { Editor, IEditorState, TouchTool } from '@fbe/editor'
+import { icons, IconName } from './icons'
+import {
+    canShare,
+    isNative,
+    onBackButton,
+    readClipboard,
+    shareText,
+    writeClipboard,
+} from './platform'
+
+type Toast = (options: {
+    text: string
+    type?: 'success' | 'info' | 'warning' | 'error'
+    timeout?: number
+}) => void
+
+/** What the touch UI needs from the app (implemented in index.ts) */
+export interface IAppCommands {
+    /** Loads a blueprint string or link. Resolves to true on success. */
+    importSource(source: string, append: boolean): Promise<boolean>
+    /** Encodes the current blueprint/book. Resolves to undefined if it is empty. */
+    exportString(): Promise<string | undefined>
+    newBlueprint(): void
+    generateOilOutpost(): void
+    saveImage(): Promise<void>
+    getBook(): { index: number; count: number } | undefined
+    selectBookIndex(index: number): Promise<void>
+}
+
+export interface ISettingsPanel {
+    element: HTMLElement
+    open(): void
+}
+
+/**
+ * Use the touch UI on phones/tablets, in the native app, or when forced with `?touch=1`.
+ * `?touch=0` forces the desktop UI.
+ */
+export function shouldUseTouchUI(): boolean {
+    const forced = new URLSearchParams(window.location.search).get('touch')
+    if (forced === '1') return true
+    if (forced === '0') return false
+    return isNative || isMobile.any || window.matchMedia('(pointer: coarse)').matches
+}
+
+interface IAction {
+    id: string
+    icon: IconName
+    label: string
+    run: () => void
+    danger?: boolean
+    disabled?: boolean
+}
+
+const TOOLS: { tool: TouchTool; icon: IconName; label: string }[] = [
+    { tool: 'select', icon: 'hand', label: 'Select' },
+    { tool: 'delete', icon: 'trash', label: 'Delete' },
+    { tool: 'copyArea', icon: 'copyArea', label: 'Copy area' },
+    { tool: 'deleteArea', icon: 'deleteArea', label: 'Clear area' },
+]
+
+const TOOL_HINTS: Partial<Record<TouchTool, string>> = {
+    delete: 'Tap or drag over entities to remove them. Tap a quickbar slot to empty it.',
+    copyArea: 'Drag over an area to copy it, then tap to paste.',
+    deleteArea: 'Drag over an area to remove everything in it.',
+}
+
+const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
+
+function button(
+    attrs: string,
+    icon: IconName,
+    label: string,
+    { showLabel = true, extraClass = '' } = {}
+): string {
+    return (
+        `<button type="button" class="m-btn ${extraClass}" ${attrs} aria-label="${label}" title="${label}">` +
+        `${icons[icon]}${showLabel ? `<span>${label}</span>` : ''}</button>`
+    )
+}
+
+function toolButtons(): string {
+    return TOOLS.map(t =>
+        button(`data-tool="${t.tool}"`, t.icon, t.label, { extraClass: 'm-tool' })
+    ).join('')
+}
+
+const TEMPLATE = `
+<header class="m-top" id="m-top">
+    ${button('data-act="menu"', 'menu', 'Menu', { showLabel: false })}
+    ${button('data-act="undo"', 'undo', 'Undo', { showLabel: false })}
+    ${button('data-act="redo"', 'redo', 'Redo', { showLabel: false })}
+    <div class="m-top-tools">${toolButtons()}</div>
+    <div class="m-spacer"></div>
+    ${button('data-act="overlay"', 'layers', 'Alt mode (show recipes and filters)', { showLabel: false })}
+    ${button('data-act="fit"', 'fit', 'Fit blueprint on screen', { showLabel: false })}
+    ${button('data-act="inventory"', 'inventory', 'Build', { extraClass: 'm-primary m-top-inventory' })}
+</header>
+<footer class="m-bottom" id="m-bottom">
+    <div class="m-context" id="m-context">
+        <div class="m-context-label" id="m-context-label"></div>
+        <div class="m-context-actions" id="m-context-actions"></div>
+    </div>
+    <nav class="m-tools">
+        ${toolButtons()}
+        ${button('data-act="inventory"', 'inventory', 'Build', { extraClass: 'm-primary' })}
+    </nav>
+</footer>
+
+<div class="m-backdrop" id="m-backdrop" hidden></div>
+
+<aside class="m-menu" id="m-menu" hidden aria-label="Menu">
+    <div class="m-menu-head">
+        <img src="/logo-small.svg" alt="Factorio Blueprint Editor" />
+        ${button('data-act="close-sheet"', 'close', 'Close', { showLabel: false })}
+    </div>
+    <div class="m-menu-items">
+        ${button('data-act="import"', 'importIcon', 'Import blueprint', { extraClass: 'm-item' })}
+        ${button('data-act="export"', 'exportIcon', 'Export blueprint string', { extraClass: 'm-item' })}
+        ${button('data-act="image"', 'image', 'Save as image', { extraClass: 'm-item' })}
+        <div class="m-book" id="m-book" hidden>
+            ${button('data-act="book-prev"', 'left', 'Previous blueprint in book', { showLabel: false })}
+            <span id="m-book-label"></span>
+            ${button('data-act="book-next"', 'right', 'Next blueprint in book', { showLabel: false })}
+        </div>
+        ${button('data-act="oil"', 'oil', 'Generate oil outpost', { extraClass: 'm-item' })}
+        ${button('data-act="new"', 'file', 'New blueprint', { extraClass: 'm-item' })}
+        <hr />
+        ${button('data-act="settings"', 'settings', 'Settings', { extraClass: 'm-item' })}
+        ${button('data-act="help"', 'help', 'How to use', { extraClass: 'm-item' })}
+        <a class="m-btn m-item" href="https://github.com/Teoxoy/factorio-blueprint-editor" target="_blank" rel="noopener">
+            ${icons.github}<span>Original project on GitHub</span>
+        </a>
+    </div>
+</aside>
+
+<section class="m-sheet" id="m-import" hidden role="dialog" aria-labelledby="m-import-title">
+    <h2 id="m-import-title">Import blueprint</h2>
+    <textarea id="m-import-text" rows="5" spellcheck="false" autocomplete="off"
+        placeholder="Paste a blueprint string, or a link (pastebin, gist, factorio.school, factorioprints...)"></textarea>
+    <label class="m-check"><input type="checkbox" id="m-import-append" /> Add to the current blueprint</label>
+    <div class="m-sheet-actions">
+        ${button('data-act="import-paste"', 'paste', 'Paste')}
+        <div class="m-spacer"></div>
+        <button type="button" class="m-text-btn" data-act="close-sheet">Cancel</button>
+        <button type="button" class="m-text-btn m-primary" data-act="import-load">Import</button>
+    </div>
+</section>
+
+<section class="m-sheet" id="m-export" hidden role="dialog" aria-labelledby="m-export-title">
+    <h2 id="m-export-title">Blueprint string</h2>
+    <textarea id="m-export-text" rows="5" readonly spellcheck="false"></textarea>
+    <div class="m-sheet-actions">
+        ${button('data-act="export-copy"', 'copy', 'Copy')}
+        ${canShare ? button('data-act="export-share"', 'share', 'Share') : ''}
+        <div class="m-spacer"></div>
+        <button type="button" class="m-text-btn" data-act="close-sheet">Close</button>
+    </div>
+</section>
+
+<section class="m-sheet" id="m-settings" hidden role="dialog" aria-label="Settings">
+    <div class="m-sheet-head">
+        <h2>Settings</h2>
+        ${button('data-act="close-sheet"', 'close', 'Close', { showLabel: false })}
+    </div>
+    <div id="m-settings-body"></div>
+</section>
+
+<section class="m-sheet m-help" id="m-help" hidden role="dialog" aria-labelledby="m-help-title">
+    <div class="m-sheet-head">
+        <h2 id="m-help-title">How to use</h2>
+        ${button('data-act="close-sheet"', 'close', 'Close', { showLabel: false })}
+    </div>
+    <ul>
+        <li><b>Move around:</b> drag with one finger. <b>Zoom:</b> pinch with two fingers.</li>
+        <li><b>Build:</b> tap ${icons.inventory} Build, pick an item, then tap the map to place it.
+            Drag to place a line. Use two fingers to move the view while holding an item.</li>
+        <li><b>Quickbar:</b> while holding an item, tap an empty quickbar slot to save it there.
+            Tap a slot to take the item. With the Delete tool, tap a slot to empty it.</li>
+        <li><b>Select:</b> tap an entity. The bar at the bottom lets you rotate, move, copy or remove it.
+            Tap it again (or long-press it) to open its settings.</li>
+        <li><b>Copy &amp; paste:</b> pick ${icons.copyArea} Copy area, drag over the entities, then tap to paste.
+            Rotate or flip the copy before placing it.</li>
+        <li><b>Delete:</b> ${icons.trash} removes what you tap or drag over,
+            ${icons.deleteArea} removes everything in a rectangle.</li>
+        <li><b>Import / export:</b> open the menu ${icons.menu}.</li>
+    </ul>
+    <p class="m-note">Based on the open-source Factorio Blueprint Editor by Teoxoy (MIT license).
+        All art assets, spritesheets and other Factorio game data belong to Wube Software Ltd
+        and are not for redistribution. They are loaded from the internet and not included in this app.</p>
+</section>
+`
+
+export function initMobileUI(
+    editor: Editor,
+    app: IAppCommands,
+    toast: Toast,
+    settings: ISettingsPanel
+): void {
+    document.body.classList.add('touch-ui')
+    editor.enableTouchMode()
+
+    const root = document.createElement('div')
+    root.id = 'm-ui'
+    root.innerHTML = TEMPLATE
+    document.body.appendChild(root)
+
+    const $ = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T
+
+    const top = $('m-top')
+    const bottom = $('m-bottom')
+    const contextLabel = $('m-context-label')
+    const contextActions = $('m-context-actions')
+    const context = $('m-context')
+    const backdrop = $('m-backdrop')
+    const importText = $<HTMLTextAreaElement>('m-import-text')
+    const importAppend = $<HTMLInputElement>('m-import-append')
+    const exportText = $<HTMLTextAreaElement>('m-export-text')
+
+    $('m-settings-body').appendChild(settings.element)
+
+    // ---- Sheets (menu, import, export, settings, help) ----
+
+    let openSheet: HTMLElement | undefined
+    const showSheet = (el: HTMLElement): void => {
+        if (openSheet) openSheet.hidden = true
+        openSheet = el
+        el.hidden = false
+        backdrop.hidden = false
+    }
+    const closeSheet = (): boolean => {
+        if (!openSheet) return false
+        // Don't leave the on-screen keyboard open
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+        openSheet.hidden = true
+        openSheet = undefined
+        backdrop.hidden = true
+        return true
+    }
+    backdrop.addEventListener('click', closeSheet)
+
+    const updateBook = (): void => {
+        const book = app.getBook()
+        $('m-book').hidden = !book
+        if (book) {
+            $('m-book-label').textContent = `Blueprint ${book.index + 1} of ${book.count}`
+        }
+    }
+
+    // ---- Actions ----
+
+    const run = async (act: string): Promise<void> => {
+        switch (act) {
+            case 'menu':
+                updateBook()
+                showSheet($('m-menu'))
+                break
+            case 'close-sheet':
+                closeSheet()
+                break
+            case 'undo':
+                editor.undo()
+                break
+            case 'redo':
+                editor.redo()
+                break
+            case 'overlay':
+                editor.toggleEntityInfoOverlay()
+                top.querySelector('[data-act="overlay"]').classList.toggle('m-active')
+                break
+            case 'fit':
+                editor.centerView()
+                break
+            case 'inventory':
+                closeSheet()
+                if (editor.touchTool !== 'select') editor.touchTool = 'select'
+                editor.toggleInventory()
+                break
+            case 'import':
+                importText.value = ''
+                importAppend.checked = false
+                showSheet($('m-import'))
+                break
+            case 'import-paste':
+                try {
+                    importText.value = await readClipboard()
+                } catch {
+                    toast({
+                        text: 'Clipboard access was denied. Long-press the box to paste.',
+                        type: 'warning',
+                    })
+                    importText.focus()
+                }
+                break
+            case 'import-load': {
+                const source = importText.value.trim()
+                if (!source) {
+                    importText.focus()
+                    return
+                }
+                closeSheet()
+                await app.importSource(source, importAppend.checked)
+                break
+            }
+            case 'export': {
+                closeSheet()
+                const s = await app.exportString()
+                if (s === undefined) {
+                    toast({ text: 'The blueprint is empty', type: 'warning' })
+                    return
+                }
+                exportText.value = s
+                showSheet($('m-export'))
+                break
+            }
+            case 'export-copy':
+                try {
+                    await writeClipboard(exportText.value)
+                    toast({ text: 'Blueprint string copied to clipboard', type: 'success' })
+                } catch {
+                    exportText.focus()
+                    exportText.select()
+                    toast({ text: 'Copy the selected text manually', type: 'warning' })
+                }
+                break
+            case 'export-share':
+                try {
+                    await shareText(exportText.value, 'Factorio blueprint')
+                } catch {
+                    // dismissed
+                }
+                break
+            case 'image':
+                closeSheet()
+                await app.saveImage()
+                break
+            case 'book-prev':
+            case 'book-next': {
+                const book = app.getBook()
+                if (!book) return
+                const next = book.index + (act === 'book-next' ? 1 : -1)
+                if (next < 0 || next >= book.count) return
+                await app.selectBookIndex(next)
+                updateBook()
+                break
+            }
+            case 'oil':
+                closeSheet()
+                app.generateOilOutpost()
+                break
+            case 'new':
+                if (window.confirm('Start a new, empty blueprint? The current one will be lost.')) {
+                    closeSheet()
+                    app.newBlueprint()
+                }
+                break
+            case 'settings':
+                settings.open()
+                showSheet($('m-settings'))
+                break
+            case 'help':
+                showSheet($('m-help'))
+                break
+        }
+    }
+
+    root.addEventListener('click', e => {
+        const target = (e.target as HTMLElement).closest<HTMLElement>('[data-act],[data-tool]')
+        if (!target || !root.contains(target)) return
+        if (target.dataset.tool) {
+            const tool = target.dataset.tool as TouchTool
+            // Tapping the active tool again goes back to the default tool
+            editor.touchTool = editor.touchTool === tool && tool !== 'select' ? 'select' : tool
+        } else if (target.dataset.act) {
+            run(target.dataset.act).catch(err => console.error(err))
+        }
+    })
+
+    // Context bar buttons are re-rendered; route their clicks through one listener
+    let contextHandlers = new Map<string, () => void>()
+    contextActions.addEventListener('click', e => {
+        const target = (e.target as HTMLElement).closest<HTMLElement>('[data-ctx]')
+        if (!target) return
+        contextHandlers.get(target.dataset.ctx)?.()
+        scheduleRender()
+    })
+
+    // ---- Context bar (actions for the selection / item in hand / active tool) ----
+
+    const contextFor = (s: IEditorState): { label: string; actions: IAction[] } | undefined => {
+        if (s.mode === 'holding') {
+            const actions: IAction[] = [
+                { id: 'rcw', icon: 'rotateCw', label: 'Rotate', run: () => editor.rotate(false) },
+                {
+                    id: 'rccw',
+                    icon: 'rotateCcw',
+                    label: 'Rotate left',
+                    run: () => editor.rotate(true),
+                },
+            ]
+            if (s.holdingCanFlip) {
+                actions.push(
+                    { id: 'fh', icon: 'flipH', label: 'Flip', run: () => editor.flip(false) },
+                    { id: 'fv', icon: 'flipV', label: 'Flip vert.', run: () => editor.flip(true) }
+                )
+            }
+            if (s.holdingTile) {
+                actions.push(
+                    {
+                        id: 'tsm',
+                        icon: 'minus',
+                        label: 'Smaller',
+                        run: () => editor.changeTileBrushSize(false),
+                    },
+                    {
+                        id: 'tlg',
+                        icon: 'plus',
+                        label: 'Bigger',
+                        run: () => editor.changeTileBrushSize(true),
+                    }
+                )
+            }
+            actions.push({ id: 'drop', icon: 'close', label: 'Put away', run: () => editor.back() })
+            const hint = s.holdingWire
+                ? 'tap two entities to connect them'
+                : 'tap to place, drag for a line'
+            return { label: `<b>${escapeHtml(s.holdingLabel)}</b> · ${hint}`, actions }
+        }
+
+        if (s.mode === 'selected' && s.tool === 'select') {
+            const actions: IAction[] = [
+                { id: 'rot', icon: 'rotateCw', label: 'Rotate', run: () => editor.rotate(false) },
+                {
+                    id: 'set',
+                    icon: 'settings',
+                    label: 'Settings',
+                    run: () => editor.openSelectedEntitySettings(),
+                },
+                { id: 'pick', icon: 'pipette', label: 'Pick up', run: () => editor.pipette() },
+                { id: 'ml', icon: 'left', label: 'Left', run: () => editor.moveSelected(-1, 0) },
+                { id: 'mu', icon: 'up', label: 'Up', run: () => editor.moveSelected(0, -1) },
+                { id: 'md', icon: 'down', label: 'Down', run: () => editor.moveSelected(0, 1) },
+                { id: 'mr', icon: 'right', label: 'Right', run: () => editor.moveSelected(1, 0) },
+                {
+                    id: 'cps',
+                    icon: 'copy',
+                    label: 'Copy settings',
+                    run: () => {
+                        if (editor.copySelectedSettings()) {
+                            toast({ text: 'Settings copied. Select another entity to paste them.' })
+                        }
+                    },
+                },
+            ]
+            if (editor.hasCopiedSettings) {
+                actions.push({
+                    id: 'pss',
+                    icon: 'paste',
+                    label: 'Paste settings',
+                    run: () => editor.pasteSettingsToSelected(),
+                })
+            }
+            actions.push(
+                {
+                    id: 'del',
+                    icon: 'trash',
+                    label: 'Remove',
+                    danger: true,
+                    run: () => editor.deleteSelected(),
+                },
+                {
+                    id: 'desel',
+                    icon: 'close',
+                    label: 'Deselect',
+                    run: () => editor.clearSelection(),
+                }
+            )
+            return { label: `<b>${escapeHtml(s.selectedLabel)}</b>`, actions }
+        }
+
+        const hint = TOOL_HINTS[s.tool]
+        if (hint) {
+            return {
+                label: hint,
+                actions: [
+                    {
+                        id: 'done',
+                        icon: 'check',
+                        label: 'Done',
+                        run: () => (editor.touchTool = 'select'),
+                    },
+                ],
+            }
+        }
+        return undefined
+    }
+
+    let lastKey = ''
+    const render = (): void => {
+        const s = editor.getState()
+
+        for (const el of root.querySelectorAll<HTMLElement>('[data-tool]')) {
+            el.classList.toggle('m-active', el.dataset.tool === s.tool)
+        }
+        root.querySelectorAll<HTMLButtonElement>('[data-act="undo"]').forEach(
+            b => (b.disabled = !s.canUndo)
+        )
+        root.querySelectorAll<HTMLButtonElement>('[data-act="redo"]').forEach(
+            b => (b.disabled = !s.canRedo)
+        )
+        // Canvas dialogs may use the space of the context bar
+        document.body.classList.toggle('m-dialog-open', s.dialogOpen)
+
+        const ctx = contextFor(s)
+        const key = ctx ? `${ctx.label}|${ctx.actions.map(a => a.id).join(',')}` : ''
+        if (key === lastKey) return
+        lastKey = key
+
+        context.classList.toggle('m-visible', !!ctx)
+        if (!ctx) {
+            contextLabel.innerHTML = ''
+            contextActions.innerHTML = ''
+            contextHandlers = new Map()
+            return
+        }
+        contextLabel.innerHTML = ctx.label
+        contextHandlers = new Map(ctx.actions.map(a => [a.id, a.run]))
+        contextActions.innerHTML = ctx.actions
+            .map(a =>
+                button(`data-ctx="${a.id}"`, a.icon, a.label, {
+                    extraClass: a.danger ? 'm-danger' : '',
+                })
+            )
+            .join('')
+    }
+
+    let renderQueued = false
+    const scheduleRender = (): void => {
+        if (renderQueued) return
+        renderQueued = true
+        requestAnimationFrame(() => {
+            renderQueued = false
+            render()
+        })
+    }
+    editor.events.on('change', scheduleRender)
+    // Some changes (e.g. edits in entity settings windows) don't emit events
+    window.addEventListener('pointerup', scheduleRender)
+    render()
+
+    // ---- Tell the editor which parts of the screen our bars cover ----
+
+    const safeProbe = document.createElement('div')
+    safeProbe.className = 'm-safe-probe'
+    root.appendChild(safeProbe)
+
+    let lastInsets = ''
+    const updateInsets = (): void => {
+        const probe = getComputedStyle(safeProbe)
+        const insets = {
+            top: Math.round(top.getBoundingClientRect().bottom),
+            bottom: Math.round(window.innerHeight - bottom.getBoundingClientRect().top),
+            // the context bar hides while a canvas dialog is open
+            dialogBottom: Math.round(window.innerHeight - context.getBoundingClientRect().bottom),
+            left: parseFloat(probe.paddingLeft) || 0,
+            right: parseFloat(probe.paddingRight) || 0,
+        }
+        const key = JSON.stringify(insets)
+        if (key === lastInsets) return
+        lastInsets = key
+        editor.setUIInsets(insets)
+    }
+    const ro = new ResizeObserver(() => requestAnimationFrame(updateInsets))
+    ro.observe(top)
+    ro.observe(bottom)
+    window.addEventListener('resize', () => requestAnimationFrame(updateInsets))
+    updateInsets()
+
+    // ---- Android back button ----
+
+    onBackButton(() => {
+        if (closeSheet()) return true
+        return editor.back()
+    })
+    window.addEventListener('keydown', e => {
+        if (e.key === 'Escape') closeSheet()
+    })
+}

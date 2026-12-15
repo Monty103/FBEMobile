@@ -1,0 +1,5 @@
+node_modules
+packages/website/dist
+.env
+.env.*
+*.tsbuildinfo
