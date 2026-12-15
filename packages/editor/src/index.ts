@@ -10,12 +10,11 @@ import {
 } from './actions'
 import { Editor, IEditorState } from './Editor'
 import FD from './core/factorioData'
-import type { TouchTool } from './touch/TouchController'
 import type { IInsets } from './UI/layout'
 
 export * from './core/bpString'
 export { Editor, Book, Blueprint, GridPattern, FD }
-export type { IEditorState, TouchTool, IInsets }
+export type { IEditorState, IInsets }
 export default {
     registerAction,
     forEachAction,

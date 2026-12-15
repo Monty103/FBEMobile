@@ -506,6 +506,176 @@ body.m-dialog-open .m-context.m-visible {
     max-height: 80%;
 }
 
+/* ---- Blueprint library ---- */
+
+.m-library {
+    height: 85%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.m-library[hidden] {
+    display: none;
+}
+
+.m-lib-path {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px;
+    margin: 8px 0 4px;
+    color: #aaa;
+    font-size: 14px;
+}
+.m-lib-crumb {
+    appearance: none;
+    -webkit-appearance: none;
+    min-height: 36px;
+    padding: 0 6px;
+    border: 0;
+    background: none;
+    color: #ddd;
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+.m-lib-crumb:last-child {
+    color: var(--m-accent);
+    text-decoration: none;
+}
+
+.m-lib-actions,
+.m-lib-more {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.m-lib-actions {
+    padding-bottom: 8px;
+    border-bottom: 1px solid #555;
+}
+.m-lib-actions .m-btn,
+.m-lib-more .m-btn {
+    flex-direction: row;
+    gap: 6px;
+    min-height: 40px;
+    padding: 4px 10px;
+    font-size: 13px;
+    background: var(--m-panel-light);
+}
+.m-lib-actions .m-btn svg,
+.m-lib-more .m-btn svg {
+    width: 18px;
+    height: 18px;
+}
+
+.m-lib-list {
+    flex: 1;
+    overflow-y: auto;
+    margin: 0 -8px;
+    padding: 0 8px;
+    touch-action: pan-y;
+}
+
+.m-lib-item {
+    border-bottom: 1px solid #444;
+}
+.m-lib-item.m-open {
+    background: #3a393a;
+}
+.m-lib-row {
+    display: flex;
+    align-items: center;
+}
+.m-lib-main {
+    appearance: none;
+    -webkit-appearance: none;
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 56px;
+    padding: 6px 4px;
+    border: 0;
+    background: none;
+    color: white;
+    font: inherit;
+    text-align: left;
+}
+.m-lib-main:active {
+    background: rgba(255, 255, 255, 0.08);
+}
+.m-lib-icon {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 6px;
+    background: #2a5a8a;
+}
+.m-lib-icon.m-lib-blueprint_book {
+    background: #8a5a2a;
+}
+.m-lib-icon.m-lib-deconstruction_planner {
+    background: #8a2a2a;
+}
+.m-lib-icon.m-lib-upgrade_planner {
+    background: #2a7a3a;
+}
+.m-lib-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.m-lib-name {
+    font-size: 15px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.m-lib-sub {
+    font-size: 12px;
+    color: #aaa;
+}
+.m-lib-sub b {
+    color: var(--m-accent);
+    font-weight: 500;
+}
+.m-lib-more {
+    padding: 0 4px 10px 56px;
+}
+.m-lib-hint {
+    flex-basis: 100%;
+    font-size: 13px;
+    color: #ccc;
+}
+.m-lib-empty {
+    margin: 24px 8px;
+    color: #bbb;
+    font-size: 14px;
+    line-height: 1.5;
+    text-align: center;
+}
+.m-lib-empty b {
+    color: var(--m-accent);
+    font-weight: 500;
+}
+
+/* Short screens (phones in landscape): the whole sheet scrolls, not only the list */
+@media (max-height: 540px) {
+    .m-library {
+        display: block;
+        height: auto;
+        overflow-y: auto;
+    }
+    .m-lib-list {
+        overflow: visible;
+    }
+}
+
 .m-safe-probe {
     position: fixed;
     visibility: hidden;

@@ -14,6 +14,8 @@ export class PaintBlueprintContainer extends PaintContainer {
     private readonly bounds: { minX: number; minY: number; maxX: number; maxY: number }
     /** True if the last placement was refused because something was in the way */
     public lastPlaceBlocked = false
+    /** Name of the blueprint in hand, when it comes from the blueprint library (not a copy) */
+    public label: string | undefined
 
     public constructor(bpc: BlueprintContainer, entities: Entity[]) {
         super(bpc, 'blueprint')

@@ -1,4 +1,4 @@
-import { Container, Graphics } from 'pixi.js'
+import { Container, FederatedPointerEvent, Graphics } from 'pixi.js'
 import { EditorMode } from '../containers/BlueprintContainer'
 import G from '../common/globals'
 import { Panel } from './controls/Panel'
@@ -89,47 +89,71 @@ export class QuickbarPanel extends Panel {
                     quickbarSlot.assignItem(itemNames[r * 10 + i])
                 }
 
-                quickbarSlot.on('pointerdown', e => {
-                    // Use Case 1:   Left Click  & Slot=Empty & Mouse=Painting                      >> Assign Mouse Item to Slot
-                    // Use Case 2:   Left Click  & Slot=Item  & Mouse=Painting                      >> Assign Slot Item to Mouse
-                    // Use Case 2.5: Left Click  & Slot=Item  & Mouse=Painting & Item=PaintingItem  >> Destroy Painting Item
-                    // Use Case 3:   Left Click  & Slot=Empty & Mouse=Empty                         >> Assign Slot Item to Selected Inv item
-                    // Use Case 4:   Left Click  & Slot=Item  & Mouse=Empty                         >> Assign Slot Item to Mouse
-                    // Use Case 5:   Right Click & Slot=*     & Mouse=*                             >> Unassign Slot
-                    //               (touch: tap with the delete tool)
-
-                    const isTouch = e.pointerType === 'touch' || e.pointerType === 'pen'
-                    if (isTouch && G.touch?.tool === 'delete') {
-                        // UC5
-                        quickbarSlot.unassignItem()
-                    } else if (e.button === 0) {
-                        if (G.BPC.mode === EditorMode.PAINT) {
-                            if (quickbarSlot.itemName) {
-                                if (quickbarSlot.itemName === G.BPC.paintContainer.getItemName()) {
-                                    // UC2.5
-                                    G.BPC.paintContainer.destroy()
-                                } else {
-                                    // UC2
-                                    G.BPC.spawnPaintContainer(quickbarSlot.itemName)
-                                }
+                // Use Case 1:   Left Click  & Slot=Empty & Mouse=Painting                      >> Assign Mouse Item to Slot
+                // Use Case 2:   Left Click  & Slot=Item  & Mouse=Painting                      >> Assign Slot Item to Mouse
+                // Use Case 2.5: Left Click  & Slot=Item  & Mouse=Painting & Item=PaintingItem  >> Destroy Painting Item
+                // Use Case 3:   Left Click  & Slot=Empty & Mouse=Empty                         >> Assign Slot Item to Selected Inv item
+                // Use Case 4:   Left Click  & Slot=Item  & Mouse=Empty                         >> Assign Slot Item to Mouse
+                // Use Case 5:   Right Click & Slot=*     & Mouse=*                             >> Unassign Slot
+                //               (touch: long-press)
+                const leftClick = (): void => {
+                    if (G.BPC.mode === EditorMode.PAINT) {
+                        if (quickbarSlot.itemName) {
+                            if (quickbarSlot.itemName === G.BPC.paintContainer.getItemName()) {
+                                // UC2.5
+                                G.BPC.paintContainer.destroy()
                             } else {
-                                // UC1
-                                quickbarSlot.assignItem(G.BPC.paintContainer.getItemName())
+                                // UC2
+                                G.BPC.spawnPaintContainer(quickbarSlot.itemName)
                             }
-                        } else if (quickbarSlot.itemName) {
-                            // UC4
-                            G.BPC.spawnPaintContainer(quickbarSlot.itemName)
                         } else {
-                            // UC3
-                            G.UI.createInventory('Inventory', undefined, item =>
-                                quickbarSlot.assignItem(item)
-                            )
+                            // UC1
+                            quickbarSlot.assignItem(G.BPC.paintContainer.getItemName())
                         }
+                    } else if (quickbarSlot.itemName) {
+                        // UC4
+                        G.BPC.spawnPaintContainer(quickbarSlot.itemName)
+                    } else {
+                        // UC3
+                        G.UI.createInventory('Inventory', undefined, item =>
+                            quickbarSlot.assignItem(item)
+                        )
+                    }
+                }
+
+                // Touch: a tap acts when the finger is lifted, a long-press empties the slot
+                let touchPress: ReturnType<typeof setTimeout> | undefined
+                const cancelTouchPress = (): void => {
+                    clearTimeout(touchPress)
+                    touchPress = undefined
+                }
+                const isTouch = (e: FederatedPointerEvent): boolean =>
+                    e.pointerType === 'touch' || e.pointerType === 'pen'
+
+                quickbarSlot.on('pointerdown', e => {
+                    if (isTouch(e)) {
+                        cancelTouchPress()
+                        touchPress = setTimeout(() => {
+                            touchPress = undefined
+                            if (quickbarSlot.itemName) {
+                                // UC5
+                                quickbarSlot.unassignItem()
+                                navigator.vibrate?.(15)
+                            }
+                        }, 500)
+                    } else if (e.button === 0) {
+                        leftClick()
                     } else if (e.button === 2) {
                         // UC5
                         quickbarSlot.unassignItem()
                     }
                 })
+                quickbarSlot.on('pointerup', e => {
+                    if (!isTouch(e) || touchPress === undefined) return
+                    cancelTouchPress()
+                    leftClick()
+                })
+                quickbarSlot.on('pointerupoutside', cancelTouchPress)
 
                 this.slots[r * 10 + i] = quickbarSlot
                 this.slotsContainer.addChild(quickbarSlot)

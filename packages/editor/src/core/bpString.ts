@@ -184,6 +184,27 @@ function encode(bpOrBook: Blueprint | Book): Promise<string> {
     })
 }
 
+/**
+ * Decodes a blueprint string into its JSON data (`{ blueprint }`, `{ blueprint_book }`,
+ * `{ deconstruction_planner }` or `{ upgrade_planner }`), as the game stores it. Not validated.
+ */
+function decodeData(str: string): Record<string, unknown> {
+    try {
+        const s = str.replace(/\s/g, '')
+        const decoded = Buffer.from(s.slice(1), 'base64')
+        const data = JSON.parse(pako.inflate(decoded, { to: 'string' }))
+        if (!data || typeof data !== 'object') throw new Error('Not a blueprint string')
+        return data
+    } catch (e) {
+        throw new CorruptedBlueprintStringError(e)
+    }
+}
+
+/** Encodes JSON data (as returned by `decodeData`) into a blueprint string */
+function encodeData(data: unknown): string {
+    return `0${Buffer.from(pako.deflate(JSON.stringify(data))).toString('base64')}`
+}
+
 function getBlueprintOrBookFromSource(source: string): Promise<Blueprint | Book> {
     if (source === undefined) return Promise.resolve(new Blueprint())
 
@@ -262,5 +283,7 @@ export {
     CorruptedBlueprintStringError,
     BookWithNoBlueprintsError,
     encode,
+    decodeData,
+    encodeData,
     getBlueprintOrBookFromSource,
 }

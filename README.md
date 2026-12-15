@@ -30,6 +30,9 @@ So wrapping the site in an app wasn't possible. The input layer and the layout h
   it is the ghost, moved by dragging anywhere.
 - `src/UI/layout.ts`, new: canvas panels lay themselves out around the app's toolbars and shrink
   to fit small screens (dialogs, inventory, quickbar, info panel, wires panel).
+- Area selection (`BlueprintContainer.enterSelectMode`, `areaSelection`, `copyAreaSelection`,
+  `deleteAreaSelection`, `areaSelectionBlueprint`): a dragged area stays selected until an
+  action is picked, as with the game's selection tools.
 - `src/Editor.ts`: a public API for buttons (`rotate`, `pipette`, `moveSelected`, `undo`,
   `toggleInventory`, `back`, ...), `getState()` plus a `change` event for the UI, `setUIInsets()`.
 - `src/common/config.ts`, new: where game data is loaded from, and how links are fetched.
@@ -39,6 +42,7 @@ So wrapping the site in an app wasn't possible. The input layer and the layout h
 
 - `src/mobile/ui.ts` + `mobile.css`, new: the touch UI (top bar, tool bar, context bar, menu,
   import/export sheets, settings, help). Layouts for portrait phones, landscape phones and tablets.
+- `src/mobile/library.ts` + `libraryUI.ts`, new: the blueprint library (see below).
 - `src/mobile/platform.ts`, new: native clipboard, share sheet, saving images, Android back
   button, and link imports without CORS in the app.
 - `src/index.ts`: removed the mobile block, shared commands between keyboard and touch, **autosave**
@@ -46,26 +50,25 @@ So wrapping the site in an app wasn't possible. The input layer and the layout h
 
 ## Using it on a touch screen
 
-| Action                                          | How                                                                                                                                                           |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Move / zoom                                     | Drag with one finger / pinch with two (two fingers also work while holding an item)                                                                           |
-| Pick an item                                    | **Build**, or a **three-finger tap** (E in the game) → tap an item. Its ghost appears in the middle of the screen                                             |
-| Move the ghost                                  | Drag anywhere: the ghost moves as much as your finger, so your finger doesn't cover it. Nothing is built                                                      |
-| Place one                                       | **Tap anywhere**: it is built where the ghost is. Or **Place**                                                                                                |
-| Place several / build a row                     | Keep the first finger down, tap with a **second finger** to build at the ghost. Hold the second finger and move the first one to build a row; lift it to stop |
-| Put away what you hold                          | **Two-finger tap** (Q in the game), or **Put away**                                                                                                           |
-| Copy an entity into your hand                   | Tap it to select it, then **two-finger tap** (pipette, Q in the game). The entity stays where it is                                                           |
-| Rotate / flip what you hold                     | Buttons in the bar at the bottom                                                                                                                              |
-| Select an entity                                | Tap it: rotate, open settings, copy to hand, move with arrows, copy/paste settings, remove                                                                    |
-| Entity settings                                 | Tap the selected entity again, or long-press it                                                                                                               |
-| Remove                                          | **Delete** tool: tap or drag over entities. Tap a quickbar slot to empty it                                                                                   |
-| Copy / cut                                      | **Copy** or **Cut**: drag a rectangle. The copy is now in your hand, place it like an item                                                                    |
-| Paste                                           | **Paste** (top bar) takes the last copy again. While holding a copy, **Older/Newer copy** go through the last 20                                              |
-| Clear an area                                   | **Clear**: drag a rectangle                                                                                                                                   |
-| Leave a tool (Delete, Copy, Cut, Clear)         | **Done**, or a **two-finger tap**                                                                                                                             |
-| Quickbar                                        | While holding an item, tap an empty slot to save it. Tap a slot to take it                                                                                    |
-| Import / export / image / book pages / settings | Menu (☰)                                                                                                                                                     |
-| Back (Android)                                  | Closes windows, puts away the item, clears the selection                                                                                                      |
+| Action                                          | How                                                                                                                                                                              |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Move / zoom                                     | Drag with one finger / pinch with two (two fingers also work while holding an item)                                                                                              |
+| Pick an item                                    | **Build**, or a **three-finger tap** (E in the game) → tap an item. Its ghost appears in the middle of the screen                                                                |
+| Move the ghost                                  | Drag anywhere: the ghost moves as much as your finger, so your finger doesn't cover it. Nothing is built                                                                         |
+| Place one                                       | **Tap anywhere**: it is built where the ghost is. Or **Place**                                                                                                                   |
+| Place several / build a row                     | Keep the first finger down, tap with a **second finger** to build at the ghost. Hold the second finger and move the first one to build a row; lift it to stop                    |
+| Put away what you hold                          | **Two-finger tap** (Q in the game), or **Put away**                                                                                                                              |
+| Copy an entity into your hand                   | Tap it to select it, then **two-finger tap** (pipette, Q in the game). The entity stays where it is                                                                              |
+| Rotate / flip what you hold                     | Buttons in the bar at the bottom                                                                                                                                                 |
+| Select an entity                                | Tap it: rotate, open settings, copy to hand, move with arrows, copy/paste settings, remove                                                                                       |
+| Entity settings                                 | Tap the selected entity again, double tap it, or long-press it                                                                                                                   |
+| Select an area                                  | **Double tap, keep the finger down on the second tap and drag** (or tap **Select**, then drag). The bar at the bottom shows how many entities are selected                       |
+| Do something with the selected area             | **Copy** or **Cut** (into your hand, place it like an item), **Delete**, **To library** (save as a blueprint), **Deselect**. A tap on the map or a two-finger tap also deselects |
+| Paste                                           | **Paste** (top bar) takes the last copy again. While holding a copy, **Older/Newer copy** go through the last 20                                                                 |
+| Quickbar                                        | While holding an item, tap an empty slot to save it. Tap a slot to take it. **Hold** a slot to empty it                                                                          |
+| Blueprint library                               | **Blueprints**: your blueprints and blueprint books, like the game's library (see below)                                                                                         |
+| Import / export / image / book pages / settings | Menu (☰)                                                                                                                                                                        |
+| Back (Android)                                  | Closes windows, puts away the item, clears the selection                                                                                                                         |
 
 ### Building like in the game
 
@@ -89,6 +92,41 @@ button and drag):
 - Like in the game, a copy is only pasted if nothing is in the way (pasting over the exact same
   entities is fine and updates their settings).
 - A whole drag is one undo step.
+
+### Blueprint library
+
+**Blueprints** opens the library, like the game's blueprint library ("My blueprints"):
+
+- It holds blueprints and **blueprint books**; books can hold blueprints and other books, as in
+  the game. Records are kept as the game's own JSON (what a blueprint string contains), on the
+  device (IndexedDB), so nothing is lost or converted.
+- **Add a blueprint**: select an area on the map and tap **To library**, tap **Save editor's
+  blueprint**, or **Add string** to paste a blueprint or book string from the game.
+- Tap a **blueprint** to take it in hand and build it. Tap a **book** to open it (the path at the
+  top goes back). **⋯** has the rest: Edit (open it in the editor; changes are saved back into
+  the library while it stays open), Rename, Move (into a book or back to the top), Copy string,
+  Share, Delete.
+- **Export all for the game** makes one blueprint book string of the whole library.
+
+#### Getting blueprints into the game (and back)
+
+What works today, without anything installed on the PC: **blueprint strings**. In the game's
+blueprint library, _Import string_ takes a string copied here (one blueprint, a book, or the whole
+library with Export all), and _Export string_ gives a string to add here with Add string.
+
+Syncing the library automatically with the game was looked into:
+
+- Steam has no way in: the game keeps the library in `blueprint-storage-2.dat` in its user data
+  folder and Steam Cloud only copies that file between PCs. Steam offers no public API to read or
+  write a game's cloud files, and the file format of Factorio 2.0 is not documented.
+- A **mod** can read the player's blueprint library (`LuaPlayer.blueprints`, `export_record()`),
+  but it cannot add to it: there is no API to write library records. Mods also cannot read files
+  or use the internet; they can only write to `script-output` and, when the game is started with
+  `--enable-lua-udp`, send and receive UDP on localhost.
+- So a sync would need three parts: this app, a small **companion program on the PC** (talking to
+  the phone over Wi-Fi), and a **mod** (talking to the companion over localhost UDP). Game → app
+  could be automatic. App → game can only put a blueprint in the player's hand (or a mod inventory);
+  the player then drops it into the library, because mods cannot write it.
 
 The touch UI turns on automatically on phones, tablets and in the app. Add `?touch=1` or
 `?touch=0` to the URL to force it on or off.
@@ -164,5 +202,6 @@ Check Wube's terms before distributing the data yourself.
 | New buttons in the touch UI                | `packages/website/src/mobile/ui.ts` (`TEMPLATE`, `run()`, `contextFor()`) |
 | New editor commands for buttons            | `packages/editor/src/Editor.ts` (actions section)                         |
 | Gestures                                   | `packages/editor/src/touch/TouchController.ts`                            |
+| Blueprint library                          | `packages/website/src/mobile/library.ts` (data), `libraryUI.ts` (screen)  |
 | Native features (files, share, haptics...) | `packages/website/src/mobile/platform.ts` + a Capacitor plugin            |
 | Colours / layout of the touch UI           | `packages/website/src/mobile/mobile.css`                                  |

@@ -16,6 +16,7 @@ import { initToasts } from './toasts'
 import { initSettingsPane } from './settingsPane'
 import { fetchExternal, onPause, readClipboard, saveImage, writeClipboard } from './mobile/platform'
 import { IAppCommands, initMobileUI, shouldUseTouchUI } from './mobile/ui'
+import { IRecord, toString as recordToString } from './mobile/library'
 
 /**
  * Where the Factorio game data (data.json + sprites) is loaded from. It belongs to Wube Software
@@ -46,6 +47,8 @@ const CANVAS = document.getElementById('editor') as HTMLCanvasElement
 
 let bp: Blueprint
 let book: Book
+/** Increases every time another blueprint or book is loaded (the library links edits to it) */
+let documentVersion = 0
 
 const loadingScreen = {
     el: document.getElementById('loadingScreen'),
@@ -160,6 +163,7 @@ async function changeBookIndex(index: number): Promise<void> {
 }
 
 async function loadBp(bpOrBook: Blueprint | Book, notify = true): Promise<void> {
+    documentVersion += 1
     if (bpOrBook instanceof Book) {
         book = bpOrBook
         bp = book.selectBlueprint(bpIndex ? bpIndex : undefined)
@@ -252,6 +256,45 @@ const appCommands: IAppCommands = {
         if (!book) return
         await changeBookIndex(index)
         changeBookForIndexSelector(book)
+    },
+
+    get documentVersion() {
+        return documentVersion
+    },
+
+    currentRecord(): IRecord | undefined {
+        if (!bp || (bp.isEmpty() && !book)) return undefined
+        const record = book ? { blueprint_book: book.serialize() } : { blueprint: bp.serialize() }
+        // Plain JSON, without undefined values
+        return JSON.parse(JSON.stringify(record)) as IRecord
+    },
+
+    async openRecord(record) {
+        loadingScreen.show()
+        try {
+            bpIndex = 0
+            await loadBp(await getBlueprintOrBookFromSource(recordToString(record)), false)
+            return true
+        } catch (error) {
+            loadingScreen.hide()
+            createBPImportError(error)
+            return false
+        }
+    },
+
+    async pickRecord(record) {
+        try {
+            const bpOrBook = await getBlueprintOrBookFromSource(recordToString(record))
+            const picked = bpOrBook instanceof Blueprint ? bpOrBook : bpOrBook.selectBlueprint()
+            if (!editor.pickBlueprint(picked)) {
+                createToast({ text: 'This blueprint is empty', type: 'warning' })
+                return false
+            }
+            return true
+        } catch (error) {
+            createBPImportError(error)
+            return false
+        }
     },
 }
 
@@ -391,8 +434,8 @@ function createWelcomeMessage(): void {
             text: touchUI
                 ? '> Tap Build to pick an item, then tap the map to place it<br>' +
                   '> Drag to move around, pinch to zoom<br>' +
-                  '> Tap an entity to select it<br>' +
-                  '> Import, export and help are in the menu'
+                  '> Double tap, hold and drag to select an area<br>' +
+                  '> Blueprints is your blueprint library. Help is in the menu'
                 : '> To access the inventory and start building press E<br>' +
                   '> To import/export a blueprint string use ctrl/cmd + C/V<br>' +
                   '> For more info press I<br>' +

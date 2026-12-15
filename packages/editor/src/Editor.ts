@@ -26,13 +26,11 @@ import { PaintWireContainer } from './containers/PaintWireContainer'
 import { IEditorConfig, configure, config } from './common/config'
 import { IInsets, getArea, setInsets } from './UI/layout'
 import { clipboard } from './core/clipboard'
-import { TouchController, TouchTool } from './touch/TouchController'
+import { TouchController } from './touch/TouchController'
 import FD from './core/factorioData'
 
 /** Snapshot of what the editor is doing, for host UIs (e.g. the mobile toolbars) */
 export interface IEditorState {
-    /** What a single finger does on the map */
-    tool: TouchTool
     /**
      * - `idle`: nothing selected, nothing in hand
      * - `selected`: an entity is selected (touch) / hovered (mouse)
@@ -40,6 +38,10 @@ export interface IEditorState {
      * - `copyArea` / `deleteArea` / `pan`: a drag is in progress
      */
     mode: 'idle' | 'selected' | 'holding' | 'copyArea' | 'deleteArea' | 'pan'
+    /** Number of entities in the selected area (selected by double tap, hold and drag) */
+    areaSelectionCount: number
+    /** The next one-finger drag selects an area (the Select button) */
+    selectArmed: boolean
     /** Name of the selected entity */
     selectedName?: string
     selectedLabel?: string
@@ -148,9 +150,9 @@ export class Editor {
         this.touch = new TouchController(canvas)
         G.touch = this.touch
         Dialog.onOpenChange = () => this.emitChange()
-        this.touch.on('tool', () => this.emitChange())
         this.touch.on('twoFingerTap', () => this.clearCursorOrPipette())
         this.touch.on('threeFingerTap', () => this.toggleInventory())
+        this.touch.on('selectArmed', () => this.emitChange())
         this.watchBlueprintContainer()
     }
 
@@ -163,6 +165,8 @@ export class Editor {
         const bpc = G.BPC
         const bp = G.bp
         const onMode = (mode: EditorMode): void => {
+            // Picking an item cancels the Select button
+            if (mode === EditorMode.PAINT) this.touch?.armSelect(false)
             // An item was picked (e.g. from the inventory) while using touch and there is no
             // touch position yet: show the ghost in the middle of the screen.
             if (mode === EditorMode.PAINT && bpc.gridData.pinned && !bpc.gridData.pointerActive) {
@@ -178,10 +182,12 @@ export class Editor {
         }
         const onBpChange = (): void => this.emitChange()
         bpc.on('mode', onMode)
+        bpc.on('areaselection', onBpChange)
         bp.on('create-entity', onBpChange)
         bp.on('remove-entity', onBpChange)
         bpc.on('destroyed', () => {
             bpc.off('mode', onMode)
+            bpc.off('areaselection', onBpChange)
             bp.off('create-entity', onBpChange)
             bp.off('remove-entity', onBpChange)
         })
@@ -192,8 +198,9 @@ export class Editor {
         const bpc = G.BPC
         const mode = MODE_NAMES[bpc.mode]
         const state: IEditorState = {
-            tool: this.touch.tool,
             mode,
+            areaSelectionCount: bpc.areaSelection.length,
+            selectArmed: this.touch?.selectArmed ?? false,
             holdingTile: false,
             holdingCanFlip: false,
             holdingWire: false,
@@ -212,12 +219,13 @@ export class Editor {
         if (bpc.mode === EditorMode.PAINT && bpc.paintContainer) {
             const pc = bpc.paintContainer
             state.holdingName = pc.getItemName()
-            state.holdingLabel = itemLabel(state.holdingName)
+            state.holdingLabel =
+                (pc instanceof PaintBlueprintContainer && pc.label) || itemLabel(state.holdingName)
             state.holdingTile = pc instanceof PaintTileContainer
             state.holdingWire = pc instanceof PaintWireContainer
             state.holdingCanFlip =
                 pc instanceof PaintBlueprintContainer && pc.canFlipOrRotateByCopying()
-            state.holdingPaste = pc instanceof PaintBlueprintContainer
+            state.holdingPaste = pc instanceof PaintBlueprintContainer && !pc.label
         }
         return state
     }
@@ -230,17 +238,9 @@ export class Editor {
 
     // ---- Actions (for buttons on touch devices; keyboard/mouse users have keybinds) ----
 
-    public get touchTool(): TouchTool {
-        return this.touch.tool
-    }
-    public set touchTool(tool: TouchTool) {
-        this.touch.tool = tool
-    }
-
     /** Takes an item in hand, as picking it from the inventory does */
     public pickItem(itemName: string, direction = 0): boolean {
         if (!FD.items[itemName]) return false
-        if (this.touch.tool !== 'select') this.touch.tool = 'select'
         G.BPC.spawnPaintContainer(itemName, direction)
         this.emitChange()
         return true
@@ -261,7 +261,6 @@ export class Editor {
     public paste(): boolean {
         const entities = clipboard.current()
         if (!entities) return false
-        if (this.touch.tool !== 'select') this.touch.tool = 'select'
         G.BPC.spawnPaintContainer(entities, 0)
         this.emitChange()
         return true
@@ -300,6 +299,59 @@ export class Editor {
         this.emitChange()
     }
 
+    /** Copies (or cuts) the selected area into hand (Ctrl+C / Ctrl+X in the game) */
+    public copyAreaSelection(cut = false): void {
+        G.BPC.copyAreaSelection(cut)
+        this.emitChange()
+    }
+
+    /** A new blueprint made of the entities in the selected area */
+    public areaSelectionBlueprint(): Blueprint | undefined {
+        return G.BPC.areaSelectionBlueprint()
+    }
+
+    /**
+     * Takes a blueprint in hand to build it (like picking a blueprint from the library in the
+     * game). Resolves to false if it has no entities.
+     */
+    public pickBlueprint(bp: Blueprint): boolean {
+        const entities = bp.entities.valuesArray()
+        if (entities.length === 0) return false
+        G.BPC.spawnPaintContainer(entities, 0)
+        if (G.BPC.paintContainer instanceof PaintBlueprintContainer) {
+            G.BPC.paintContainer.label = bp.name || 'Blueprint'
+        }
+        this.emitChange()
+        return true
+    }
+
+    /** Removes everything in the selected area */
+    public deleteAreaSelection(): void {
+        G.BPC.deleteAreaSelection()
+        this.emitChange()
+    }
+
+    public clearAreaSelection(): void {
+        G.BPC.clearAreaSelection()
+        this.emitChange()
+    }
+
+    /**
+     * The Select button: the next one-finger drag on the map selects an area (the same as a
+     * double tap, holding the second tap and dragging). Toggles if `armed` is not given.
+     */
+    public armAreaSelect(armed?: boolean): void {
+        if (!this.touch) return
+        const on = armed ?? !this.touch.selectArmed
+        if (on) {
+            // Selecting doesn't work with something in hand
+            if (G.BPC.mode === EditorMode.PAINT) G.BPC.paintContainer?.destroy()
+            if (G.BPC.areaSelection.length !== 0) G.BPC.clearAreaSelection()
+        }
+        this.touch.armSelect(on)
+        this.emitChange()
+    }
+
     /** Takes the selected entity "in hand" (or drops what is in hand) */
     public pipette(): void {
         G.BPC.pipette()
@@ -307,14 +359,14 @@ export class Editor {
     }
 
     /**
-     * Q in the game: puts away what is in hand (an item, a copy, a wire, or a tool such as
-     * Delete), otherwise takes a copy of the selected entity in hand (pipette). The entity
+     * Q in the game: puts away what is in hand (an item, a copy or a wire) or deselects the
+     * selected area, otherwise takes a copy of the selected entity in hand (pipette). The entity
      * itself stays where it is.
      */
     public clearCursorOrPipette(): void {
         const bpc = G.BPC
-        if (this.touch.tool !== 'select') {
-            this.touch.tool = 'select'
+        if (bpc.areaSelection.length !== 0) {
+            bpc.clearAreaSelection()
         } else if (bpc.mode === EditorMode.PAINT) {
             bpc.pipette()
             // Nothing was tapped, so nothing should look selected where the ghost was
@@ -391,18 +443,22 @@ export class Editor {
             Dialog.closeLast()
             return true
         }
+        if (this.touch?.selectArmed) {
+            this.touch.armSelect(false)
+            return true
+        }
         const bpc = G.BPC
         if (bpc.mode === EditorMode.PAINT) {
             bpc.paintContainer.destroy()
             if (bpc.gridData.pinned) bpc.clearTouchPointer()
             return true
         }
-        if (bpc.mode === EditorMode.EDIT && bpc.gridData.pinned) {
-            this.clearSelection()
+        if (bpc.areaSelection.length !== 0) {
+            bpc.clearAreaSelection()
             return true
         }
-        if (this.touch.tool !== 'select') {
-            this.touch.tool = 'select'
+        if (bpc.mode === EditorMode.EDIT && bpc.gridData.pinned) {
+            this.clearSelection()
             return true
         }
         return false

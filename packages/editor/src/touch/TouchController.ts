@@ -9,35 +9,37 @@ import { getArea } from '../UI/layout'
 /**
  * What fingers do on the map.
  *
- * One finger, with the `select` tool:
- * - Nothing in hand: drag pans, tap selects an entity (tap it again or long-press to open its
- *   settings).
- * - An item or a copied selection in hand (the "cursor" of the game):
- *   - drag moves its ghost by as much as the finger moves, so the finger stays beside the ghost
- *     instead of covering it. Nothing is built.
- *   - tap anywhere builds it at the ghost: the tap doesn't have to hit the ghost.
- *   - while that finger is down, a second finger is the build button (left click in the game):
- *     each touch builds at the ghost; keep it down and move the first finger to build by
- *     dragging (see DragBuilder: belts follow the drag, undergrounds keep their distance...).
- *     Lifting the second finger stops building.
+ * One finger, nothing in hand:
+ * - drag pans, tap selects an entity (tap it again or long-press to open its settings).
+ * - double tap, keep the finger down on the second tap and drag: selects an area. The entities
+ *   in it stay selected until an action is picked (copy, cut, delete, save as a blueprint...);
+ *   a tap on the map deselects them. The Select button (`armSelect`) does the same for the next
+ *   drag, without the double tap.
  *
- * Other tools (one finger):
- * - `delete`: tap or drag removes entities (like holding right click in the game).
- * - `copyArea`: drag a rectangle; the entities in it are copied into your hand (Ctrl+C).
- * - `cutArea`: the same, but the entities are also removed (Ctrl+X).
- * - `deleteArea`: drag a rectangle; the entities in it are removed (deconstruction planner).
+ * One finger, an item or a copied selection in hand (the "cursor" of the game):
+ * - drag moves its ghost by as much as the finger moves, so the finger stays beside the ghost
+ *   instead of covering it. Nothing is built.
+ * - tap anywhere builds it at the ghost: the tap doesn't have to hit the ghost.
+ * - while that finger is down, a second finger is the build button (left click in the game):
+ *   each touch builds at the ghost; keep it down and move the first finger to build by dragging
+ *   (see DragBuilder: belts follow the drag, undergrounds keep their distance...). Lifting the
+ *   second finger stops building.
  *
  * Several fingers at once:
  * - two fingers moving: pan and pinch-zoom.
- * - two-finger tap: Q in the game. Puts away what is in hand (or the tool in use), otherwise
- *   takes a copy of the selected entity in hand (pipette); the entity stays where it is.
+ * - two-finger tap: Q in the game. Puts away what is in hand (or deselects the selected area),
+ *   otherwise takes a copy of the selected entity in hand (pipette); the entity stays.
  * - three-finger tap: E in the game, opens or closes the inventory.
  */
-export type TouchTool = 'select' | 'delete' | 'copyArea' | 'cutArea' | 'deleteArea'
 
 /** Movement (in CSS px) after which a touch counts as a drag instead of a tap */
 const TAP_SLOP = 10
 const LONG_PRESS_MS = 450
+/** The second touch of a double tap comes within this time and distance of the first tap */
+const DOUBLE_TAP_MS = 350
+const DOUBLE_TAP_DIST = 40
+/** Holding the second touch of a double tap this long (without moving) starts selecting */
+const SELECT_HOLD_MS = 250
 /**
  * Fingers that touch down within this time of the first one belong to one gesture (a pinch, or
  * a tap with several fingers). With an item in hand, a second finger that comes later is the
@@ -59,13 +61,13 @@ interface ITrackedPointer {
 }
 
 type Gesture =
-    | { kind: 'pending' }
+    /** One finger down, not moved yet. `second`: it is the second touch of a double tap. */
+    | { kind: 'pending'; second: boolean }
     | { kind: 'pan' }
     /** An item is in hand: one finger moves its ghost, another one builds */
     | { kind: 'hand' }
-    | { kind: 'mine' }
-    | { kind: 'copyArea' }
-    | { kind: 'deleteArea' }
+    /** Dragging out an area to select */
+    | { kind: 'selectArea' }
     /** Several fingers: pan and pinch-zoom, or a tap with several fingers */
     | {
           kind: 'multi'
@@ -80,11 +82,12 @@ type Gesture =
     | { kind: 'done' }
 
 export interface TouchControllerEvents {
-    tool: [tool: TouchTool]
     /** Q in the game: clear the cursor, or pipette the selected entity */
     twoFingerTap: []
     /** E in the game: the inventory */
     threeFingerTap: []
+    /** The next drag selects an area (the Select button) */
+    selectArmed: [armed: boolean]
 }
 
 const isTouchLike = (e: PointerEvent): boolean =>
@@ -92,16 +95,18 @@ const isTouchLike = (e: PointerEvent): boolean =>
 
 export class TouchController extends EventEmitter<TouchControllerEvents> {
     private readonly canvas: HTMLCanvasElement
-    private _tool: TouchTool = 'select'
     private readonly pointers = new Map<number, ITrackedPointer>()
     /** Pointers that started on canvas UI (dialogs, quickbar...) - PIXI handles those */
     private readonly uiPointers = new Set<number>()
     private gesture: Gesture | undefined
-    private longPressTimer: ReturnType<typeof setTimeout> | undefined
+    private timer: ReturnType<typeof setTimeout> | undefined
     /** The finger that moves the ghost of the item in hand */
     private moverId: number | undefined
     /** The finger that is building (the second finger while an item is in hand) */
     private builderId: number | undefined
+    /** The last one-finger tap, to recognize a double tap */
+    private lastTap: { x: number; y: number; at: number } | undefined
+    private _selectArmed = false
 
     public constructor(canvas: HTMLCanvasElement) {
         super()
@@ -123,22 +128,15 @@ export class TouchController extends EventEmitter<TouchControllerEvents> {
         this.removeAllListeners()
     }
 
-    public get tool(): TouchTool {
-        return this._tool
+    /** True while the next one-finger drag selects an area instead of panning */
+    public get selectArmed(): boolean {
+        return this._selectArmed
     }
 
-    public set tool(tool: TouchTool) {
-        if (tool === this._tool) return
-        this.cancelGesture()
-        this._tool = tool
-        // Holding an item or having a selection makes no sense with the delete/area tools
-        if (tool !== 'select' && G.BPC.mode === EditorMode.PAINT) {
-            G.BPC.paintContainer.destroy()
-        }
-        if (tool !== 'select' && G.BPC.mode === EditorMode.EDIT && G.BPC.gridData.pinned) {
-            G.BPC.clearTouchPointer()
-        }
-        this.emit('tool', tool)
+    public armSelect(armed: boolean): void {
+        if (this._selectArmed === armed) return
+        this._selectArmed = armed
+        this.emit('selectArmed', armed)
     }
 
     private toCanvas(e: PointerEvent): [number, number] {
@@ -174,19 +172,32 @@ export class TouchController extends EventEmitter<TouchControllerEvents> {
             Dialog.closeAll()
             this.pointers.set(p.id, p)
             this.gesture = { kind: 'done' }
+            this.lastTap = undefined
             return
         }
 
         this.pointers.set(p.id, p)
 
         if (this.pointers.size === 1) {
-            this.gesture = { kind: 'pending' }
             this.moverId = undefined
             this.builderId = undefined
+            this.clearTimer()
 
-            this.clearLongPress()
-            if (this._tool === 'select' && G.BPC.mode !== EditorMode.PAINT) {
-                this.longPressTimer = setTimeout(() => this.onLongPress(x, y), LONG_PRESS_MS)
+            const last = this.lastTap
+            this.lastTap = undefined
+            const second =
+                G.BPC.mode !== EditorMode.PAINT &&
+                (this._selectArmed ||
+                    (!!last &&
+                        p.downAt - last.at <= DOUBLE_TAP_MS &&
+                        Math.hypot(x - last.x, y - last.y) <= DOUBLE_TAP_DIST))
+            this.gesture = { kind: 'pending', second }
+
+            if (second) {
+                // Holding the second touch of a double tap starts selecting an area
+                this.timer = setTimeout(() => this.startSelecting(p), SELECT_HOLD_MS)
+            } else if (G.BPC.mode !== EditorMode.PAINT) {
+                this.timer = setTimeout(() => this.onLongPress(x, y), LONG_PRESS_MS)
             }
             return
         }
@@ -197,11 +208,11 @@ export class TouchController extends EventEmitter<TouchControllerEvents> {
     /** A finger touched down while others are already down */
     private onAnotherFinger(p: ITrackedPointer): void {
         const g = this.gesture
-        if (!g || g.kind === 'done') return
+        if (!g || g.kind === 'done' || g.kind === 'selectArea') return
         const first = this.firstPointer()
         if (!first || first === p) return
 
-        if (this.holdingBuildable && this._tool === 'select') {
+        if (this.holdingBuildable) {
             if (g.kind === 'hand') {
                 if (this.builderId === undefined) {
                     // The build button
@@ -215,7 +226,7 @@ export class TouchController extends EventEmitter<TouchControllerEvents> {
             }
             if (g.kind === 'pending' && p.downAt - first.downAt >= TOGETHER_MS) {
                 // The first finger was already holding the ghost: this one builds
-                this.clearLongPress()
+                this.clearTimer()
                 this.moverId = first.id
                 this.gesture = { kind: 'hand' }
                 this.startBuilding(p)
@@ -263,8 +274,9 @@ export class TouchController extends EventEmitter<TouchControllerEvents> {
         switch (g.kind) {
             case 'pending': {
                 if (Math.hypot(x - p.startX, y - p.startY) < TAP_SLOP) return
-                this.clearLongPress()
-                this.startDrag(p)
+                this.clearTimer()
+                if (g.second) this.startSelecting(p)
+                else this.startDrag(p)
                 return
             }
             case 'pan':
@@ -275,9 +287,7 @@ export class TouchController extends EventEmitter<TouchControllerEvents> {
                 // While another finger is down, this builds (by dragging).
                 if (p.id === this.moverId) G.BPC.moveTouchPointerBy(dx, dy)
                 return
-            case 'mine':
-            case 'copyArea':
-            case 'deleteArea':
+            case 'selectArea':
                 G.BPC.touchPointerAt(x, y)
                 return
             case 'multi': {
@@ -325,8 +335,10 @@ export class TouchController extends EventEmitter<TouchControllerEvents> {
         } else if (p.id === this.moverId) {
             this.moverId = undefined
         } else if (g?.kind === 'pending') {
-            this.clearLongPress()
+            this.clearTimer()
             this.onTap(p.startX, p.startY)
+            // The second touch of a double tap doesn't start another one
+            if (!g.second) this.lastTap = { x: p.startX, y: p.startY, at: performance.now() }
             this.gesture = { kind: 'done' }
         } else if (g?.kind === 'multi') {
             // The gesture ends when its last finger is lifted
@@ -378,39 +390,44 @@ export class TouchController extends EventEmitter<TouchControllerEvents> {
     /** First finger moved past the tap threshold */
     private startDrag(p: ITrackedPointer): void {
         const bpc = G.BPC
-
-        if (this._tool === 'select') {
-            if (this.holdingBuildable) {
-                // Dragging moves the ghost; nothing is built until a tap anywhere, a second
-                // finger, or the Place button
-                if (!this.ghostVisible()) bpc.touchPointerAt(p.startX, p.startY)
-                bpc.moveTouchPointerBy(p.x - p.startX, p.y - p.startY)
-                this.moverId = p.id
-                this.gesture = { kind: 'hand' }
-                return
-            }
-            this.gesture = { kind: 'pan' }
-            bpc.panBy(p.x - p.startX, p.y - p.startY)
+        if (this.holdingBuildable) {
+            // Dragging moves the ghost; nothing is built until a tap anywhere, a second finger,
+            // or the Place button
+            if (!this.ghostVisible()) bpc.touchPointerAt(p.startX, p.startY)
+            bpc.moveTouchPointerBy(p.x - p.startX, p.y - p.startY)
+            this.moverId = p.id
+            this.gesture = { kind: 'hand' }
             return
         }
+        this.gesture = { kind: 'pan' }
+        bpc.panBy(p.x - p.startX, p.y - p.startY)
+    }
 
+    /** The second touch of a double tap was held or dragged: select an area from where it started */
+    private startSelecting(p: ITrackedPointer): void {
+        this.clearTimer()
+        const g = this.gesture
+        if (g?.kind !== 'pending' || !g.second || this.pointers.size !== 1) return
+        const bpc = G.BPC
         bpc.touchPointerAt(p.startX, p.startY)
-        switch (this._tool) {
-            case 'delete':
-                bpc.mineStart()
-                this.gesture = { kind: 'mine' }
-                break
-            case 'copyArea':
-            case 'cutArea':
-                bpc.enterCopyMode(this._tool === 'cutArea')
-                this.gesture = { kind: 'copyArea' }
-                break
-            case 'deleteArea':
-                bpc.enterDeleteMode()
-                this.gesture = { kind: 'deleteArea' }
-                break
+        if (!bpc.enterSelectMode()) {
+            this.gesture = { kind: 'done' }
+            return
         }
         bpc.touchPointerAt(p.x, p.y)
+        navigator.vibrate?.(10)
+        this.gesture = { kind: 'selectArea' }
+        this.armSelect(false)
+    }
+
+    private finishSelecting(cancel: boolean): void {
+        const bpc = G.BPC
+        bpc.exitCopyMode(cancel)
+        // The selected area is the selection now, not the entity under the finger
+        if (bpc.gridData.pinned) bpc.clearTouchPointer()
+        if (!cancel && bpc.areaSelection.length === 0) {
+            G.logger({ text: 'Nothing to select there', type: 'info' })
+        }
     }
 
     /** Builds at the ghost and keeps building while the finger is down */
@@ -461,58 +478,43 @@ export class TouchController extends EventEmitter<TouchControllerEvents> {
     private onTap(x: number, y: number): void {
         const bpc = G.BPC
 
-        switch (this._tool) {
-            case 'select': {
-                if (this.holdingBuildable) {
-                    // A tap anywhere builds at the ghost. If the ghost isn't visible, the tap
-                    // brings it back instead.
-                    if (this.ghostVisible()) bpc.placeAtGhost()
-                    else bpc.touchPointerAt(x, y)
-                    return
-                }
-                if (bpc.mode === EditorMode.PAINT) {
-                    // wires: tap the entities to connect
-                    bpc.touchPointerAt(x, y)
-                    if (bpc.buildStart()) bpc.buildEnd()
-                    return
-                }
-                const previous = bpc.mode === EditorMode.EDIT ? bpc.hoverContainer : undefined
-                bpc.touchPointerAt(x, y)
-                // Tapping the selected entity again opens its settings
-                if (previous && bpc.mode === EditorMode.EDIT && bpc.hoverContainer === previous) {
-                    bpc.openEditor()
-                }
-                return
-            }
-            case 'delete':
-                bpc.touchPointerAt(x, y)
-                bpc.mineStart()
-                bpc.mineEnd()
-                return
-            case 'copyArea':
-            case 'cutArea':
-                bpc.touchPointerAt(x, y)
-                bpc.enterCopyMode(this._tool === 'cutArea')
-                this.finishCopyArea()
-                return
-            case 'deleteArea':
-                bpc.touchPointerAt(x, y)
-                bpc.enterDeleteMode()
-                bpc.exitDeleteMode()
-                return
+        if (this.holdingBuildable) {
+            // A tap anywhere builds at the ghost. If the ghost isn't visible, the tap brings it
+            // back instead.
+            if (this.ghostVisible()) bpc.placeAtGhost()
+            else bpc.touchPointerAt(x, y)
+            return
+        }
+        if (bpc.mode === EditorMode.PAINT) {
+            // wires: tap the entities to connect
+            bpc.touchPointerAt(x, y)
+            if (bpc.buildStart()) bpc.buildEnd()
+            return
+        }
+        if (bpc.areaSelection.length !== 0) {
+            // A tap deselects the selected area
+            bpc.clearAreaSelection()
+            return
+        }
+        const previous = bpc.mode === EditorMode.EDIT ? bpc.hoverContainer : undefined
+        bpc.touchPointerAt(x, y)
+        // Tapping the selected entity again (or double tapping it) opens its settings
+        if (previous && bpc.mode === EditorMode.EDIT && bpc.hoverContainer === previous) {
+            bpc.openEditor()
         }
     }
 
     private onMultiTap(fingers: number): void {
+        this.lastTap = undefined
         navigator.vibrate?.(10)
         if (fingers === 2) this.emit('twoFingerTap')
         else if (fingers === 3) this.emit('threeFingerTap')
     }
 
     private onLongPress(x: number, y: number): void {
-        this.longPressTimer = undefined
+        this.timer = undefined
         if (this.gesture?.kind !== 'pending' || this.pointers.size !== 1) return
-        if (this._tool !== 'select' || G.BPC.mode === EditorMode.PAINT) return
+        if (G.BPC.mode === EditorMode.PAINT) return
 
         G.BPC.touchPointerAt(x, y)
         if (G.BPC.mode === EditorMode.EDIT && G.BPC.openEditor()) {
@@ -521,60 +523,32 @@ export class TouchController extends EventEmitter<TouchControllerEvents> {
         }
     }
 
-    private finishCopyArea(): void {
-        G.BPC.exitCopyMode()
-        // The copied entities are now in hand: switch back so the next tap pastes them
-        if (G.BPC.mode === EditorMode.PAINT && this._tool !== 'select') {
-            this._tool = 'select'
-            this.emit('tool', this._tool)
-        }
-    }
-
-    /** Drops any touches in progress and selects the default tool (before a new blueprint is loaded) */
+    /** Drops any touches in progress (before a new blueprint is loaded) */
     public reset(): void {
         this.cancelGesture()
         this.pointers.clear()
         this.uiPointers.clear()
         this.gesture = undefined
         this.moverId = undefined
-        if (this._tool !== 'select') {
-            this._tool = 'select'
-            this.emit('tool', this._tool)
-        }
+        this.lastTap = undefined
     }
 
-    /** Ends the current drag, committing what it did */
+    /** Ends the current gesture, committing what it did */
     private endGesture(cancel: boolean): void {
         this.stopBuilding()
-        const g = this.gesture
-        if (!g) return
-        switch (g.kind) {
-            case 'mine':
-                G.BPC.mineEnd()
-                break
-            case 'copyArea':
-                if (cancel) G.BPC.exitCopyMode(true)
-                else this.finishCopyArea()
-                break
-            case 'deleteArea':
-                G.BPC.exitDeleteMode(cancel)
-                break
-            case 'multi':
-                // Lifting one finger after a pinch shouldn't turn into a pan or a tap
-                break
-        }
+        if (this.gesture?.kind === 'selectArea') this.finishSelecting(cancel)
         this.gesture = { kind: 'done' }
     }
 
     private cancelGesture(): void {
-        this.clearLongPress()
+        this.clearTimer()
         this.endGesture(true)
     }
 
-    private clearLongPress(): void {
-        if (this.longPressTimer !== undefined) {
-            clearTimeout(this.longPressTimer)
-            this.longPressTimer = undefined
+    private clearTimer(): void {
+        if (this.timer !== undefined) {
+            clearTimeout(this.timer)
+            this.timer = undefined
         }
     }
 }

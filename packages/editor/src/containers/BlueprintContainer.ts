@@ -117,7 +117,10 @@ export class BlueprintContainer extends Container {
     private deleteModeUpdateFn: (endX: number, endY: number) => void
     private copySettingsActive = false
     /** The copy selection also removes the copied entities (cut) */
-    private copyModeCut = false
+    /** What the area being dragged is for: copy (Ctrl+C), cut (Ctrl+X), or a selection that waits for an action */
+    private copyModeKind: 'copy' | 'cut' | 'select' = 'copy'
+    /** Entities selected by dragging an area (touch), waiting for an action (copy, cut, delete...) */
+    private _areaSelection: Entity[] = []
 
     // PIXI properties
     public readonly eventMode = 'static'
@@ -577,21 +580,28 @@ export class BlueprintContainer extends Container {
             this.hoverContainer.entity.rotate(ccw, true)
         } else if (this.mode === EditorMode.PAINT) {
             if (this.paintContainer.canFlipOrRotateByCopying()) {
-                const copies = this.paintContainer.rotatedEntities(ccw)
-                this.paintContainer.destroy()
-                this.spawnPaintContainer(copies, 0)
+                this.respawnCopies(this.paintContainer.rotatedEntities(ccw))
             } else {
                 this.paintContainer.rotate(ccw)
             }
         }
     }
 
+    /** Replaces the copy in hand by a rotated/flipped one, keeping its name */
+    private respawnCopies(copies: Entity[]): void {
+        const old = this.paintContainer
+        const label = old instanceof PaintBlueprintContainer ? old.label : undefined
+        old.destroy()
+        this.spawnPaintContainer(copies, 0)
+        if (this.paintContainer instanceof PaintBlueprintContainer) {
+            this.paintContainer.label = label
+        }
+    }
+
     public flip(vertical: boolean): void {
         if (this.mode === EditorMode.PAINT && this.paintContainer.canFlipOrRotateByCopying()) {
             try {
-                const copies = this.paintContainer.flippedEntities(vertical)
-                this.paintContainer.destroy()
-                this.spawnPaintContainer(copies, 0)
+                this.respawnCopies(this.paintContainer.flippedEntities(vertical))
             } catch (e) {
                 if (e instanceof IllegalFlipError) {
                     G.logger({ text: e.message, type: 'warning' })
@@ -627,14 +637,27 @@ export class BlueprintContainer extends Container {
      * With `cut`, the copied entities are also removed (Ctrl+X).
      */
     public enterCopyMode(cut = false): boolean {
+        return this.startAreaDrag(cut ? 'cut' : 'copy')
+    }
+
+    /**
+     * Starts selecting an area. When it ends, the entities in it stay selected (see
+     * `areaSelection`) until an action is picked: copy, cut, delete...
+     */
+    public enterSelectMode(): boolean {
+        return this.startAreaDrag('select')
+    }
+
+    private startAreaDrag(kind: 'copy' | 'cut' | 'select'): boolean {
         if (this.mode === EditorMode.COPY) return false
         if (this.mode === EditorMode.PAINT) this.paintContainer.destroy()
+        this.clearAreaSelection()
 
         this.updateHoverContainer(true)
         this.setMode(EditorMode.COPY)
-        this.copyModeCut = cut
+        this.copyModeKind = kind
 
-        this.overlayContainer.showSelectionArea(cut ? 0xff8c00 : 0x00d400)
+        this.overlayContainer.showSelectionArea(kind === 'cut' ? 0xff8c00 : 0x00d400)
 
         const startPos = { x: this.gridData.x32, y: this.gridData.y32 }
         this.copyModeUpdateFn = (endX: number, endY: number) => {
@@ -675,20 +698,82 @@ export class BlueprintContainer extends Container {
 
         const entities = this.copyModeEntities
         this.copyModeEntities = []
+        const kind = this.copyModeKind
+        this.copyModeKind = 'copy'
+
+        if (kind === 'select' && !cancel && entities.length !== 0) {
+            // Keep the area and the entities marked until an action is picked
+            this._areaSelection = entities
+            this.overlayContainer.freezeSelectionArea()
+            this.emit('areaselection')
+            return
+        }
+
         for (const e of entities) {
             EntityContainer.mappings.get(e.entityNumber).cursorBox = undefined
         }
+        if (kind === 'select') return
 
         if (!cancel && entities.length !== 0) {
-            this.spawnPaintContainer(entities)
-            if (this.paintContainer instanceof PaintBlueprintContainer) {
-                clipboard.push(this.paintContainer.copiedEntities)
-            }
-            if (this.copyModeCut) {
-                this.bp.removeEntities(entities)
-            }
+            this.copyEntitiesToHand(entities, kind === 'cut')
         }
-        this.copyModeCut = false
+    }
+
+    /** Takes a copy of the entities in hand and in the clipboard history; with `cut`, removes them */
+    private copyEntitiesToHand(entities: Entity[], cut: boolean): void {
+        this.spawnPaintContainer(entities)
+        if (this.paintContainer instanceof PaintBlueprintContainer) {
+            clipboard.push(this.paintContainer.copiedEntities)
+        }
+        if (cut) {
+            this.bp.removeEntities(entities)
+        }
+    }
+
+    /** The entities selected by dragging an area (that still exist) */
+    public get areaSelection(): Entity[] {
+        return this._areaSelection.filter(e => this.bp.entities.get(e.entityNumber) === e)
+    }
+
+    /** Unmarks the selected area */
+    public clearAreaSelection(): void {
+        if (this._areaSelection.length === 0) return
+        for (const e of this._areaSelection) {
+            const ec = EntityContainer.mappings.get(e.entityNumber)
+            if (ec) ec.cursorBox = undefined
+        }
+        this._areaSelection = []
+        this.overlayContainer.hideSelectionArea()
+        this.emit('areaselection')
+    }
+
+    /** Copies (or cuts) the selected area into hand, like Ctrl+C / Ctrl+X in the game */
+    public copyAreaSelection(cut = false): boolean {
+        const entities = this.areaSelection
+        this.clearAreaSelection()
+        if (entities.length === 0) return false
+        this.copyEntitiesToHand(entities, cut)
+        return true
+    }
+
+    /** A new blueprint made of the entities in the selected area (for the blueprint library) */
+    public areaSelectionBlueprint(): Blueprint | undefined {
+        const entities = this.areaSelection
+        if (entities.length === 0) return undefined
+        const numbers = new Set(entities.map(e => e.entityNumber))
+        const wires = this.bp.wireConnections
+            .serializeBpWires()
+            .filter(w => numbers.has(w[0]) && numbers.has(w[2]))
+        return new Blueprint({ entities: entities.map(e => e.serialize(numbers)), wires })
+    }
+
+    /** Removes everything in the selected area (one undo step) */
+    public deleteAreaSelection(): boolean {
+        const entities = this.areaSelection
+        this.clearAreaSelection()
+        if (entities.length === 0) return false
+        this.bp.removeEntities(entities)
+        return true
     }
 
     public enterDeleteMode(): boolean {
@@ -1044,6 +1129,7 @@ export class BlueprintContainer extends Container {
         if (this.mode === EditorMode.PAINT) {
             this.paintContainer.destroy()
         }
+        this.clearAreaSelection()
 
         this.updateHoverContainer(true)
         this.setMode(EditorMode.PAINT)

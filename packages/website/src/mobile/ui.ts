@@ -1,6 +1,7 @@
 import { isMobile } from 'pixi.js'
-import type { Editor, IEditorState, TouchTool } from '@fbe/editor'
+import type { Editor, IEditorState } from '@fbe/editor'
 import { icons, IconName } from './icons'
+import { ILibraryApp, ILibraryUI, initLibraryUI } from './libraryUI'
 import {
     canShare,
     isNative,
@@ -17,7 +18,7 @@ type Toast = (options: {
 }) => void
 
 /** What the touch UI needs from the app (implemented in index.ts) */
-export interface IAppCommands {
+export interface IAppCommands extends ILibraryApp {
     /** Loads a blueprint string or link. Resolves to true on success. */
     importSource(source: string, append: boolean): Promise<boolean>
     /** Encodes the current blueprint/book. Resolves to undefined if it is empty. */
@@ -55,21 +56,6 @@ interface IAction {
     disabled?: boolean
 }
 
-const TOOLS: { tool: TouchTool; icon: IconName; label: string }[] = [
-    { tool: 'select', icon: 'hand', label: 'Select' },
-    { tool: 'delete', icon: 'trash', label: 'Delete' },
-    { tool: 'copyArea', icon: 'copyArea', label: 'Copy' },
-    { tool: 'cutArea', icon: 'cut', label: 'Cut' },
-    { tool: 'deleteArea', icon: 'deleteArea', label: 'Clear' },
-]
-
-const TOOL_HINTS: Partial<Record<TouchTool, string>> = {
-    delete: 'Tap or drag over entities to remove them. Tap a quickbar slot to empty it.',
-    copyArea: 'Drag over an area to copy it.',
-    cutArea: 'Drag over an area to cut it (copy it and remove it).',
-    deleteArea: 'Drag over an area to remove everything in it.',
-}
-
 const HOLD_HINT = 'drag: move · tap: place · 2nd finger: build'
 
 const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
@@ -86,10 +72,12 @@ function button(
     )
 }
 
-function toolButtons(): string {
-    return TOOLS.map(t =>
-        button(`data-tool="${t.tool}"`, t.icon, t.label, { extraClass: 'm-tool' })
-    ).join('')
+/** Blueprints (the library) and Select, in the bottom bar (portrait) or the top bar */
+function navButtons(): string {
+    return (
+        button('data-act="library"', 'blueprint', 'Blueprints') +
+        button('data-act="select"', 'select', 'Select', { extraClass: 'm-select-btn' })
+    )
 }
 
 const TEMPLATE = `
@@ -97,7 +85,7 @@ const TEMPLATE = `
     ${button('data-act="menu"', 'menu', 'Menu', { showLabel: false })}
     ${button('data-act="undo"', 'undo', 'Undo', { showLabel: false })}
     ${button('data-act="redo"', 'redo', 'Redo', { showLabel: false })}
-    <div class="m-top-tools">${toolButtons()}</div>
+    <div class="m-top-tools">${navButtons()}</div>
     <div class="m-spacer"></div>
     ${button('data-act="paste"', 'paste', 'Paste (last copy)', { showLabel: false })}
     ${button('data-act="overlay"', 'layers', 'Alt mode (show recipes and filters)', { showLabel: false })}
@@ -110,7 +98,7 @@ const TEMPLATE = `
         <div class="m-context-actions" id="m-context-actions"></div>
     </div>
     <nav class="m-tools">
-        ${toolButtons()}
+        ${navButtons()}
         ${button('data-act="inventory"', 'inventory', 'Build', { extraClass: 'm-primary' })}
     </nav>
 </footer>
@@ -123,6 +111,7 @@ const TEMPLATE = `
         ${button('data-act="close-sheet"', 'close', 'Close', { showLabel: false })}
     </div>
     <div class="m-menu-items">
+        ${button('data-act="library"', 'blueprint', 'Blueprints (library)', { extraClass: 'm-item' })}
         ${button('data-act="import"', 'importIcon', 'Import blueprint', { extraClass: 'm-item' })}
         ${button('data-act="export"', 'exportIcon', 'Export blueprint string', { extraClass: 'm-item' })}
         ${button('data-act="image"', 'image', 'Save as image', { extraClass: 'm-item' })}
@@ -196,15 +185,24 @@ const TEMPLATE = `
             copies the selected entity into your hand; the entity stays where it is.</li>
         <li><b>Three-finger tap</b> (E in the game): opens or closes the inventory.</li>
         <li><b>Quickbar:</b> while holding an item, tap an empty quickbar slot to save it there.
-            Tap a slot to take the item. With the Delete tool, tap a slot to empty it.</li>
-        <li><b>Select:</b> tap an entity. The bar at the bottom lets you rotate, move, copy or remove it.
-            Tap it again (or long-press it) to open its settings.</li>
-        <li><b>Copy, cut &amp; paste:</b> pick ${icons.copyArea} Copy or ${icons.cut} Cut and drag over
-            the entities. The copy is now in your hand: place it like an item (hold a second finger down
-            and drag to place it several times). ${icons.paste} Paste takes the last copy again; the last 20 copies
-            are kept. Rotate or flip a copy before placing it.</li>
-        <li><b>Delete:</b> ${icons.trash} removes what you tap or drag over,
-            ${icons.deleteArea} removes everything in a rectangle.</li>
+            Tap a slot to take the item. Hold a slot to empty it.</li>
+        <li><b>Select an entity:</b> tap it. The bar at the bottom lets you rotate, move, copy or
+            remove it. Tap it again (or long-press it) to open its settings.</li>
+        <li><b>Select an area:</b> double tap, keep the finger down on the second tap and drag
+            over the entities (or tap ${icons.select} Select, then drag). The bar at the bottom then
+            lets you <b>copy</b> or <b>cut</b> them into your hand, <b>delete</b> them, or save them
+            as a blueprint in the library. Tap the map to deselect.</li>
+        <li><b>Copy, cut &amp; paste:</b> a copy is in your hand: place it like an item (hold a
+            second finger down and drag to place it several times). ${icons.paste} Paste takes the
+            last copy again; the last 20 copies are kept. Rotate or flip a copy before placing it.</li>
+        <li><b>Blueprints:</b> ${icons.blueprint} Blueprints is your blueprint library, like in
+            the game: blueprints and blueprint books (books can hold books). Tap a blueprint to take
+            it in hand and build it, tap a book to open it, and ${icons.more} for more (edit, rename,
+            move into a book, copy its string, delete). It is kept on this device.</li>
+        <li><b>To and from the game:</b> blueprint strings work both ways. In the game's
+            blueprint library use <i>Import string</i> to paste a string copied here, and
+            <i>Export string</i> to copy one to add here with Add string. Export all puts the whole
+            library in one book string.</li>
         <li><b>Import / export:</b> open the menu ${icons.menu}.</li>
     </ul>
     <p class="m-note">Based on the open-source Factorio Blueprint Editor by Teoxoy (MIT license).
@@ -261,6 +259,21 @@ export function initMobileUI(
     }
     backdrop.addEventListener('click', closeSheet)
 
+    const showString = (text: string, title: string): void => {
+        $('m-export-title').textContent = title
+        exportText.value = text
+        showSheet($('m-export'))
+    }
+
+    const library: ILibraryUI = initLibraryUI(root, {
+        editor,
+        app,
+        toast,
+        showSheet,
+        closeSheet,
+        showString,
+    })
+
     const updateBook = (): void => {
         const book = app.getBook()
         $('m-book').hidden = !book
@@ -295,13 +308,22 @@ export function initMobileUI(
                 break
             case 'paste':
                 if (!editor.paste()) {
-                    toast({ text: 'Nothing copied yet. Use Copy or Cut first.', type: 'info' })
+                    toast({
+                        text: 'Nothing copied yet. Select an area (double tap, hold and drag), then tap Copy.',
+                        type: 'info',
+                    })
                 }
                 break
             case 'inventory':
                 closeSheet()
-                if (editor.touchTool !== 'select') editor.touchTool = 'select'
                 editor.toggleInventory()
+                break
+            case 'library':
+                library.open()
+                break
+            case 'select':
+                closeSheet()
+                editor.armAreaSelect()
                 break
             case 'import':
                 importText.value = ''
@@ -336,8 +358,7 @@ export function initMobileUI(
                     toast({ text: 'The blueprint is empty', type: 'warning' })
                     return
                 }
-                exportText.value = s
-                showSheet($('m-export'))
+                showString(s, 'Blueprint string')
                 break
             }
             case 'export-copy':
@@ -392,15 +413,9 @@ export function initMobileUI(
     }
 
     root.addEventListener('click', e => {
-        const target = (e.target as HTMLElement).closest<HTMLElement>('[data-act],[data-tool]')
+        const target = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')
         if (!target || !root.contains(target)) return
-        if (target.dataset.tool) {
-            const tool = target.dataset.tool as TouchTool
-            // Tapping the active tool again goes back to the default tool
-            editor.touchTool = editor.touchTool === tool && tool !== 'select' ? 'select' : tool
-        } else if (target.dataset.act) {
-            run(target.dataset.act).catch(err => console.error(err))
-        }
+        run(target.dataset.act).catch(err => console.error(err))
     })
 
     // Context bar buttons are re-rendered; route their clicks through one listener
@@ -412,7 +427,7 @@ export function initMobileUI(
         scheduleRender()
     })
 
-    // ---- Context bar (actions for the selection / item in hand / active tool) ----
+    // ---- Context bar (actions for the item in hand / the selection) ----
 
     const contextFor = (s: IEditorState): { label: string; actions: IAction[] } | undefined => {
         if (s.mode === 'holding') {
@@ -482,7 +497,48 @@ export function initMobileUI(
             return { label: `<b>${escapeHtml(name)}</b> · ${hint}`, actions }
         }
 
-        if (s.mode === 'selected' && s.tool === 'select') {
+        if (s.areaSelectionCount > 0) {
+            const n = s.areaSelectionCount
+            return {
+                label: `<b>${n === 1 ? '1 entity' : `${n} entities`} selected</b> · tap the map to deselect`,
+                actions: [
+                    {
+                        id: 'acopy',
+                        icon: 'copy',
+                        label: 'Copy',
+                        primary: true,
+                        run: () => editor.copyAreaSelection(false),
+                    },
+                    {
+                        id: 'acut',
+                        icon: 'cut',
+                        label: 'Cut',
+                        run: () => editor.copyAreaSelection(true),
+                    },
+                    {
+                        id: 'adel',
+                        icon: 'trash',
+                        label: 'Delete',
+                        danger: true,
+                        run: () => editor.deleteAreaSelection(),
+                    },
+                    {
+                        id: 'asave',
+                        icon: 'blueprint',
+                        label: 'To library',
+                        run: () => library.saveAreaSelection(),
+                    },
+                    {
+                        id: 'adesel',
+                        icon: 'close',
+                        label: 'Deselect',
+                        run: () => editor.clearAreaSelection(),
+                    },
+                ],
+            }
+        }
+
+        if (s.mode === 'selected') {
             const actions: IAction[] = [
                 { id: 'rot', icon: 'rotateCw', label: 'Rotate', run: () => editor.rotate(false) },
                 {
@@ -536,16 +592,15 @@ export function initMobileUI(
             }
         }
 
-        const hint = TOOL_HINTS[s.tool]
-        if (hint) {
+        if (s.selectArmed) {
             return {
-                label: hint,
+                label: '<b>Select</b> · drag over the entities to select them',
                 actions: [
                     {
-                        id: 'done',
-                        icon: 'check',
-                        label: 'Done',
-                        run: () => (editor.touchTool = 'select'),
+                        id: 'scancel',
+                        icon: 'close',
+                        label: 'Cancel',
+                        run: () => editor.armAreaSelect(false),
                     },
                 ],
             }
@@ -557,8 +612,8 @@ export function initMobileUI(
     const render = (): void => {
         const s = editor.getState()
 
-        for (const el of root.querySelectorAll<HTMLElement>('[data-tool]')) {
-            el.classList.toggle('m-active', el.dataset.tool === s.tool)
+        for (const el of root.querySelectorAll<HTMLElement>('[data-act="select"]')) {
+            el.classList.toggle('m-active', s.selectArmed || s.areaSelectionCount > 0)
         }
         root.querySelectorAll<HTMLButtonElement>('[data-act="undo"]').forEach(
             b => (b.disabled = !s.canUndo)

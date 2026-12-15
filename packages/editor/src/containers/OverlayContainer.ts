@@ -526,6 +526,11 @@ export class OverlayContainer extends Container {
         this.bpc.gridData.on('update', this.selectionAreaUpdateFn, this)
     }
 
+    /** Stops following the pointer, but keeps the selected area drawn */
+    public freezeSelectionArea(): void {
+        this.bpc.gridData.off('update', this.selectionAreaUpdateFn, this)
+    }
+
     public hideSelectionArea(): void {
         this.selectionArea.clear()
         this.bpc.gridData.off('update', this.selectionAreaUpdateFn, this)
