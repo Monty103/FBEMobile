@@ -458,21 +458,31 @@ export class BlueprintContainer extends Container {
      * This updates hover (= selection on touch devices) and the position of the paint ghost.
      */
     public touchPointerAt(screenX: number, screenY: number): void {
+        this.showGhost()
         this.gridData.setPointer(screenX, screenY)
-        if (this.mode === EditorMode.PAINT) {
-            this.paintContainer.show()
-        }
+        this.snapGhost()
         this.updateHoverContainer()
     }
 
     /** Moves the touch pointer (and with it the ghost of the item in hand) by screen pixels */
     public moveTouchPointerBy(dx: number, dy: number): void {
         const t = this.viewport.getTransform()
+        this.showGhost()
         this.gridData.movePointerBy(dx / t.a, dy / t.d)
-        if (this.mode === EditorMode.PAINT) {
+        this.snapGhost()
+        this.updateHoverContainer()
+    }
+
+    // A hidden ghost doesn't follow the pointer: show it before the pointer moves, and put it
+    // at the pointer afterwards in case the pointer stayed on the same grid cell.
+    private showGhost(): void {
+        if (this.mode === EditorMode.PAINT && !this.paintContainer.visible) {
             this.paintContainer.show()
         }
-        this.updateHoverContainer()
+    }
+
+    private snapGhost(): void {
+        if (this.mode === EditorMode.PAINT) this.paintContainer.moveAtCursor()
     }
 
     /** True if the screen position is on the ghost of the item in hand */
@@ -487,14 +497,24 @@ export class BlueprintContainer extends Container {
         )
     }
 
-    /** Builds the item in hand where its ghost is */
-    public placeAtGhost(): boolean {
+    /**
+     * Builds the item in hand where its ghost is and keeps building while the ghost moves,
+     * until `buildEnd` (pressing and holding the left mouse button in the game)
+     */
+    public buildAtGhostStart(): boolean {
         if (this.mode !== EditorMode.PAINT || !this.paintContainer.visible) return false
         const pc = this.paintContainer
-        if (this.buildStart()) this.buildEnd()
+        if (!this.buildStart()) return false
         if (pc instanceof PaintBlueprintContainer && pc.lastPlaceBlocked) {
             G.logger({ text: "Can't paste here: something is in the way", type: 'warning' })
         }
+        return true
+    }
+
+    /** Builds the item in hand where its ghost is */
+    public placeAtGhost(): boolean {
+        if (!this.buildAtGhostStart()) return false
+        this.buildEnd()
         return true
     }
 

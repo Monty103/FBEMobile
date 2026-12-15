@@ -149,6 +149,8 @@ export class Editor {
         G.touch = this.touch
         Dialog.onOpenChange = () => this.emitChange()
         this.touch.on('tool', () => this.emitChange())
+        this.touch.on('twoFingerTap', () => this.clearCursorOrPipette())
+        this.touch.on('threeFingerTap', () => this.toggleInventory())
         this.watchBlueprintContainer()
     }
 
@@ -304,6 +306,30 @@ export class Editor {
         this.emitChange()
     }
 
+    /**
+     * Q in the game: puts away what is in hand (an item, a copy, a wire, or a tool such as
+     * Delete), otherwise takes a copy of the selected entity in hand (pipette). The entity
+     * itself stays where it is.
+     */
+    public clearCursorOrPipette(): void {
+        const bpc = G.BPC
+        if (this.touch.tool !== 'select') {
+            this.touch.tool = 'select'
+        } else if (bpc.mode === EditorMode.PAINT) {
+            bpc.pipette()
+            // Nothing was tapped, so nothing should look selected where the ghost was
+            if (bpc.gridData.pinned) bpc.clearTouchPointer()
+        } else if (bpc.mode === EditorMode.EDIT) {
+            bpc.pipette()
+        } else {
+            G.logger({
+                text: 'Tap something to select it, then tap with two fingers to copy it into your hand',
+                type: 'info',
+            })
+        }
+        this.emitChange()
+    }
+
     /** Opens the settings window of the selected entity */
     public openSelectedEntitySettings(): boolean {
         return G.BPC.openEditor()
@@ -368,6 +394,7 @@ export class Editor {
         const bpc = G.BPC
         if (bpc.mode === EditorMode.PAINT) {
             bpc.paintContainer.destroy()
+            if (bpc.gridData.pinned) bpc.clearTouchPointer()
             return true
         }
         if (bpc.mode === EditorMode.EDIT && bpc.gridData.pinned) {

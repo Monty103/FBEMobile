@@ -70,7 +70,7 @@ const TOOL_HINTS: Partial<Record<TouchTool, string>> = {
     deleteArea: 'Drag over an area to remove everything in it.',
 }
 
-const HOLD_HINT = 'tap: place · drag: move · hold &amp; drag: row'
+const HOLD_HINT = 'drag: move · tap: place · 2nd finger: build'
 
 const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 
@@ -181,21 +181,27 @@ const TEMPLATE = `
     </div>
     <ul>
         <li><b>Move around:</b> drag with one finger. <b>Zoom:</b> pinch with two fingers.</li>
-        <li><b>Build:</b> tap ${icons.inventory} Build and pick an item. Tap the map to place it there.
-            Drag to move its ghost without building, then tap the ghost or ${icons.place} Place.
+        <li><b>Build:</b> tap ${icons.inventory} Build (or tap with three fingers) and pick an item.
+            Drag anywhere to move its ghost: it moves with your finger, but your finger doesn't
+            have to be on it. Tap anywhere to build it where the ghost is (or tap ${icons.place} Place).
             Use two fingers to move the view while holding an item.</li>
-        <li><b>Build a row:</b> long-press until the phone vibrates, then drag. Like in the game,
-            belts turn to face the way you drag and go under obstacles with underground belts,
-            underground belts and pipes keep their maximum distance, and poles are placed at
-            maximum wire reach. Drag back to take belts away again. To turn a belt, start a new
-            long-press on its last piece and drag the new way.</li>
+        <li><b>Build with two fingers:</b> keep one finger on the screen to move the ghost, and tap
+            with a second finger to build at the ghost, again and again. Keep the second finger down
+            and move the first one to build a row. Like in the game, belts turn to face the way you
+            drag and go under obstacles with underground belts, underground belts and pipes keep
+            their maximum distance, and poles are placed at maximum wire reach. Drag back to take
+            belts away again. Lift the second finger to stop. To turn a belt, put the second finger
+            down again at the end of the belt and move the first one the new way.</li>
+        <li><b>Two-finger tap</b> (Q in the game): puts away what you hold. With nothing in hand, it
+            copies the selected entity into your hand; the entity stays where it is.</li>
+        <li><b>Three-finger tap</b> (E in the game): opens or closes the inventory.</li>
         <li><b>Quickbar:</b> while holding an item, tap an empty quickbar slot to save it there.
             Tap a slot to take the item. With the Delete tool, tap a slot to empty it.</li>
         <li><b>Select:</b> tap an entity. The bar at the bottom lets you rotate, move, copy or remove it.
             Tap it again (or long-press it) to open its settings.</li>
         <li><b>Copy, cut &amp; paste:</b> pick ${icons.copyArea} Copy or ${icons.cut} Cut and drag over
-            the entities. The copy is now in your hand: place it like an item (long-press and drag to
-            place it several times). ${icons.paste} Paste takes the last copy again; the last 20 copies
+            the entities. The copy is now in your hand: place it like an item (hold a second finger down
+            and drag to place it several times). ${icons.paste} Paste takes the last copy again; the last 20 copies
             are kept. Rotate or flip a copy before placing it.</li>
         <li><b>Delete:</b> ${icons.trash} removes what you tap or drag over,
             ${icons.deleteArea} removes everything in a rectangle.</li>
@@ -485,7 +491,7 @@ export function initMobileUI(
                     label: 'Settings',
                     run: () => editor.openSelectedEntitySettings(),
                 },
-                { id: 'pick', icon: 'pipette', label: 'Pick up', run: () => editor.pipette() },
+                { id: 'pick', icon: 'pipette', label: 'Copy to hand', run: () => editor.pipette() },
                 { id: 'ml', icon: 'left', label: 'Left', run: () => editor.moveSelected(-1, 0) },
                 { id: 'mu', icon: 'up', label: 'Up', run: () => editor.moveSelected(0, -1) },
                 { id: 'md', icon: 'down', label: 'Down', run: () => editor.moveSelected(0, 1) },
@@ -524,7 +530,10 @@ export function initMobileUI(
                     run: () => editor.clearSelection(),
                 }
             )
-            return { label: `<b>${escapeHtml(s.selectedLabel)}</b>`, actions }
+            return {
+                label: `<b>${escapeHtml(s.selectedLabel)}</b> · 2-finger tap: copy to hand`,
+                actions,
+            }
         }
 
         const hint = TOOL_HINTS[s.tool]
