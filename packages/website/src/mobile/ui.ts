@@ -51,21 +51,26 @@ interface IAction {
     label: string
     run: () => void
     danger?: boolean
+    primary?: boolean
     disabled?: boolean
 }
 
 const TOOLS: { tool: TouchTool; icon: IconName; label: string }[] = [
     { tool: 'select', icon: 'hand', label: 'Select' },
     { tool: 'delete', icon: 'trash', label: 'Delete' },
-    { tool: 'copyArea', icon: 'copyArea', label: 'Copy area' },
-    { tool: 'deleteArea', icon: 'deleteArea', label: 'Clear area' },
+    { tool: 'copyArea', icon: 'copyArea', label: 'Copy' },
+    { tool: 'cutArea', icon: 'cut', label: 'Cut' },
+    { tool: 'deleteArea', icon: 'deleteArea', label: 'Clear' },
 ]
 
 const TOOL_HINTS: Partial<Record<TouchTool, string>> = {
     delete: 'Tap or drag over entities to remove them. Tap a quickbar slot to empty it.',
-    copyArea: 'Drag over an area to copy it, then tap to paste.',
+    copyArea: 'Drag over an area to copy it.',
+    cutArea: 'Drag over an area to cut it (copy it and remove it).',
     deleteArea: 'Drag over an area to remove everything in it.',
 }
+
+const HOLD_HINT = 'tap: place · drag: move · hold &amp; drag: row'
 
 const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 
@@ -94,6 +99,7 @@ const TEMPLATE = `
     ${button('data-act="redo"', 'redo', 'Redo', { showLabel: false })}
     <div class="m-top-tools">${toolButtons()}</div>
     <div class="m-spacer"></div>
+    ${button('data-act="paste"', 'paste', 'Paste (last copy)', { showLabel: false })}
     ${button('data-act="overlay"', 'layers', 'Alt mode (show recipes and filters)', { showLabel: false })}
     ${button('data-act="fit"', 'fit', 'Fit blueprint on screen', { showLabel: false })}
     ${button('data-act="inventory"', 'inventory', 'Build', { extraClass: 'm-primary m-top-inventory' })}
@@ -175,14 +181,22 @@ const TEMPLATE = `
     </div>
     <ul>
         <li><b>Move around:</b> drag with one finger. <b>Zoom:</b> pinch with two fingers.</li>
-        <li><b>Build:</b> tap ${icons.inventory} Build, pick an item, then tap the map to place it.
-            Drag to place a line. Use two fingers to move the view while holding an item.</li>
+        <li><b>Build:</b> tap ${icons.inventory} Build and pick an item. Tap the map to place it there.
+            Drag to move its ghost without building, then tap the ghost or ${icons.place} Place.
+            Use two fingers to move the view while holding an item.</li>
+        <li><b>Build a row:</b> long-press until the phone vibrates, then drag. Like in the game,
+            belts turn to face the way you drag and go under obstacles with underground belts,
+            underground belts and pipes keep their maximum distance, and poles are placed at
+            maximum wire reach. Drag back to take belts away again. To turn a belt, start a new
+            long-press on its last piece and drag the new way.</li>
         <li><b>Quickbar:</b> while holding an item, tap an empty quickbar slot to save it there.
             Tap a slot to take the item. With the Delete tool, tap a slot to empty it.</li>
         <li><b>Select:</b> tap an entity. The bar at the bottom lets you rotate, move, copy or remove it.
             Tap it again (or long-press it) to open its settings.</li>
-        <li><b>Copy &amp; paste:</b> pick ${icons.copyArea} Copy area, drag over the entities, then tap to paste.
-            Rotate or flip the copy before placing it.</li>
+        <li><b>Copy, cut &amp; paste:</b> pick ${icons.copyArea} Copy or ${icons.cut} Cut and drag over
+            the entities. The copy is now in your hand: place it like an item (long-press and drag to
+            place it several times). ${icons.paste} Paste takes the last copy again; the last 20 copies
+            are kept. Rotate or flip a copy before placing it.</li>
         <li><b>Delete:</b> ${icons.trash} removes what you tap or drag over,
             ${icons.deleteArea} removes everything in a rectangle.</li>
         <li><b>Import / export:</b> open the menu ${icons.menu}.</li>
@@ -272,6 +286,11 @@ export function initMobileUI(
                 break
             case 'fit':
                 editor.centerView()
+                break
+            case 'paste':
+                if (!editor.paste()) {
+                    toast({ text: 'Nothing copied yet. Use Copy or Cut first.', type: 'info' })
+                }
                 break
             case 'inventory':
                 closeSheet()
@@ -391,15 +410,25 @@ export function initMobileUI(
 
     const contextFor = (s: IEditorState): { label: string; actions: IAction[] } | undefined => {
         if (s.mode === 'holding') {
-            const actions: IAction[] = [
+            const actions: IAction[] = []
+            if (!s.holdingWire) {
+                actions.push({
+                    id: 'place',
+                    icon: 'place',
+                    label: 'Place',
+                    primary: true,
+                    run: () => editor.placeHeld(),
+                })
+            }
+            actions.push(
                 { id: 'rcw', icon: 'rotateCw', label: 'Rotate', run: () => editor.rotate(false) },
                 {
                     id: 'rccw',
                     icon: 'rotateCcw',
                     label: 'Rotate left',
                     run: () => editor.rotate(true),
-                },
-            ]
+                }
+            )
             if (s.holdingCanFlip) {
                 actions.push(
                     { id: 'fh', icon: 'flipH', label: 'Flip', run: () => editor.flip(false) },
@@ -422,11 +451,29 @@ export function initMobileUI(
                     }
                 )
             }
+            if (s.holdingPaste && s.clipboardCount > 1) {
+                actions.push(
+                    {
+                        id: 'older',
+                        icon: 'left',
+                        label: 'Older copy',
+                        run: () => editor.cyclePaste(1),
+                    },
+                    {
+                        id: 'newer',
+                        icon: 'right',
+                        label: 'Newer copy',
+                        run: () => editor.cyclePaste(-1),
+                    }
+                )
+            }
             actions.push({ id: 'drop', icon: 'close', label: 'Put away', run: () => editor.back() })
-            const hint = s.holdingWire
-                ? 'tap two entities to connect them'
-                : 'tap to place, drag for a line'
-            return { label: `<b>${escapeHtml(s.holdingLabel)}</b> · ${hint}`, actions }
+            const hint = s.holdingWire ? 'tap two entities to connect them' : HOLD_HINT
+            const name =
+                s.holdingPaste && s.clipboardCount > 0
+                    ? `Copy ${s.clipboardIndex + 1} of ${s.clipboardCount}`
+                    : s.holdingLabel
+            return { label: `<b>${escapeHtml(name)}</b> · ${hint}`, actions }
         }
 
         if (s.mode === 'selected' && s.tool === 'select') {
@@ -510,6 +557,9 @@ export function initMobileUI(
         root.querySelectorAll<HTMLButtonElement>('[data-act="redo"]').forEach(
             b => (b.disabled = !s.canRedo)
         )
+        root.querySelectorAll<HTMLButtonElement>('[data-act="paste"]').forEach(
+            b => (b.disabled = s.clipboardCount === 0)
+        )
         // Canvas dialogs may use the space of the context bar
         document.body.classList.toggle('m-dialog-open', s.dialogOpen)
 
@@ -530,7 +580,7 @@ export function initMobileUI(
         contextActions.innerHTML = ctx.actions
             .map(a =>
                 button(`data-ctx="${a.id}"`, a.icon, a.label, {
-                    extraClass: a.danger ? 'm-danger' : '',
+                    extraClass: a.danger ? 'm-danger' : a.primary ? 'm-primary' : '',
                 })
             )
             .join('')

@@ -70,6 +70,13 @@ export const icons = {
     minus: svg('<path d="M5 12h14"/>'),
     close: svg('<path d="M18 6 6 18M6 6l12 12"/>'),
     check: svg('<path d="M20 6 9 17l-5-5"/>'),
+    cut: svg(
+        '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/>' +
+            '<path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/>'
+    ),
+    place: svg(
+        '<path d="M12 3v10"/><path d="m8 9 4 4 4-4"/><rect x="5" y="15" width="14" height="6" rx="1"/>'
+    ),
     zoomIn: svg('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M11 8v6M8 11h6"/>'),
     zoomOut: svg('<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M8 11h6"/>'),
     importIcon: svg('<path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/>'),

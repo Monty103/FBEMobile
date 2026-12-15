@@ -1,5 +1,13 @@
 import { ColorWithAlpha } from './core/factorioData'
 
+/** An area in tiles: center (x, y) and size (w, h) */
+export interface ITileArea {
+    x: number
+    y: number
+    w: number
+    h: number
+}
+
 export interface IPoint {
     x: number
     y: number

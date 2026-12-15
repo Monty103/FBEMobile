@@ -1,5 +1,5 @@
 import { ColorSource, Container, FederatedPointerEvent } from 'pixi.js'
-import { IPoint } from '../types'
+import { IPoint, ITileArea } from '../types'
 import G from '../common/globals'
 import { Entity } from '../core/Entity'
 import F from '../UI/controls/functions'
@@ -110,6 +110,28 @@ export abstract class PaintContainer extends Container<EntitySprite> {
             x: Math.round((this.x / 32) * 10) / 10,
             y: Math.round((this.y / 32) * 10) / 10,
         }
+    }
+
+    /** Center of the ghost, in tiles */
+    public get gridPosition(): IPoint {
+        return this.getGridPosition()
+    }
+
+    /** Area covered by the ghost (center + size, in tiles), if it covers one */
+    public ghostArea(): ITileArea | undefined {
+        return undefined
+    }
+
+    /**
+     * Builds as if the ghost was at `position` (its center, in px), then puts the ghost back.
+     * Used by drag building, which places entities along a line behind the pointer.
+     */
+    public placeAt(position: IPoint): void {
+        const { x, y } = this
+        this.position.set(position.x, position.y)
+        this.placeEntityContainer()
+        this.position.set(x, y)
+        this.moveAtCursor()
     }
 
     public setPosConstraint(axis?: Axis): void {

@@ -1,5 +1,5 @@
 import { Container } from 'pixi.js'
-import { DirectionType, IPoint } from '../types'
+import { DirectionType, IPoint, ITileArea } from '../types'
 import FD, { getEntitySize, getPossibleRotations } from '../core/factorioData'
 import { Entity } from '../core/Entity'
 import { EntitySprite } from './EntitySprite'
@@ -31,6 +31,30 @@ export class PaintEntityContainer extends PaintContainer {
 
     private get size(): IPoint {
         return getEntitySize(FD.entities[this.name], this.direction)
+    }
+
+    /** Size of the entity in hand (in tiles, for its current rotation) */
+    public get entitySize(): IPoint {
+        return this.size
+    }
+
+    /** Rotation of the item in hand (for underground belts: the direction items move in) */
+    public get heldDirection(): number {
+        return this.direction
+    }
+
+    /** Rotates the item in hand, e.g. to the last drag direction of belts */
+    public setHeldDirection(direction: number): void {
+        if (getPossibleRotations(FD.entities[this.name]).length === 0) return
+        this.direction = direction
+        if (this.directionType === 'output') this.directionType = 'input'
+        this.redraw()
+        this.moveAtCursor()
+    }
+
+    public override ghostArea(): ITileArea {
+        const p = this.getGridPosition()
+        return { x: p.x, y: p.y, w: this.size.x, h: this.size.y }
     }
 
     public hide(): void {

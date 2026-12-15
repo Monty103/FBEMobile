@@ -334,8 +334,9 @@ export class PositionGrid {
         searchDirection: number,
         maxDistance: number
     ): number | undefined {
-        const horizontal = searchDirection % 4 !== 0
-        const sign = searchDirection === 0 || searchDirection === 6 ? -1 : 1
+        // directions use 16 steps: 0 north, 4 east, 8 south, 12 west
+        const horizontal = searchDirection % 8 !== 0
+        const sign = searchDirection === 0 || searchDirection === 12 ? -1 : 1
 
         for (let i = 1; i <= maxDistance; i++) {
             const X = Math.floor(position.x) + (horizontal ? i * sign : 0)

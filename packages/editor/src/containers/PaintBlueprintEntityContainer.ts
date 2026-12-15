@@ -52,11 +52,48 @@ export class PaintBlueprintEntityContainer {
         this.destroyUndergroundLine()
     }
 
+    /** The same entity is already there (same place and rotation): the game allows pasting on top */
+    private findIdenticalEntity(): Entity | undefined {
+        const position = this.entityPosition
+        const existing = this.bpc.bp.entityPositionGrid.getEntityAtPosition(position)
+        if (
+            existing &&
+            existing.name === this.entity.name &&
+            existing.position.x === position.x &&
+            existing.position.y === position.y &&
+            existing.direction === this.entity.direction &&
+            existing.directionType === this.entity.directionType
+        ) {
+            return existing
+        }
+        return undefined
+    }
+
+    public canBuild(): boolean {
+        const position = this.entityPosition
+        const direction = this.entity.direction
+        return !!(
+            this.findIdenticalEntity() ||
+            this.bpc.bp.entityPositionGrid.checkFastReplaceableGroup(
+                this.entity.name,
+                direction,
+                position
+            ) ||
+            this.bpc.bp.entityPositionGrid.checkSameEntityAndDifferentDirection(
+                this.entity.name,
+                direction,
+                position
+            ) ||
+            this.bpc.bp.entityPositionGrid.isAreaAvailable(this.entity.name, position, direction)
+        )
+    }
+
     private checkBuildable(): void {
         const position = this.entityPosition
         const direction = this.entity.direction
 
         const allow =
+            this.findIdenticalEntity() ||
             this.bpc.bp.entityPositionGrid.checkFastReplaceableGroup(
                 this.entity.name,
                 direction,
@@ -122,6 +159,13 @@ export class PaintBlueprintEntityContainer {
     public placeEntityContainer(): Entity {
         const position = this.entityPosition
         const direction = this.entity.direction
+
+        // Pasting on top of the same entity applies the copied settings to it
+        const identical = this.findIdenticalEntity()
+        if (identical) {
+            identical.pasteSettings(this.entity)
+            return
+        }
 
         if (this.bpc.bp.fastReplaceEntity(this.entity.name, direction, position)) return
 

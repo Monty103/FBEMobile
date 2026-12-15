@@ -45,19 +45,43 @@ So wrapping the site in an app wasn't possible. The input layer and the layout h
 
 ## Using it on a touch screen
 
-| Action                                          | How                                                                                     |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Move / zoom                                     | Drag with one finger / pinch with two                                                   |
-| Build                                           | **Build** → pick an item → tap the map. Drag to place a line. Two fingers move the view |
-| Rotate / flip what you hold                     | Buttons in the bar at the bottom                                                        |
-| Select an entity                                | Tap it: rotate, open settings, pick up, move with arrows, copy/paste settings, remove   |
-| Entity settings                                 | Tap the selected entity again, or long-press it                                         |
-| Delete                                          | **Delete** tool: tap or drag over entities. Tap a quickbar slot to empty it             |
-| Copy & paste                                    | **Copy area**: drag a rectangle, then tap to paste (rotate/flip first if you like)      |
-| Clear an area                                   | **Clear area**: drag a rectangle                                                        |
-| Quickbar                                        | While holding an item, tap an empty slot to save it. Tap a slot to take it              |
-| Import / export / image / book pages / settings | Menu (☰)                                                                               |
-| Back (Android)                                  | Closes windows, puts away the item, clears the selection                                |
+| Action                                          | How                                                                                                                    |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Move / zoom                                     | Drag with one finger / pinch with two (two fingers also work while holding an item)                                    |
+| Pick an item                                    | **Build** → tap an item. Its ghost appears in the middle of the screen                                                 |
+| Place one                                       | Tap the map: it is placed where you tap. Or drag to move the ghost (nothing is built), then tap the ghost or **Place** |
+| Build a row                                     | Long-press until the phone vibrates, then drag (see "Building like in the game" below)                                 |
+| Rotate / flip what you hold                     | Buttons in the bar at the bottom                                                                                       |
+| Select an entity                                | Tap it: rotate, open settings, pick up, move with arrows, copy/paste settings, remove                                  |
+| Entity settings                                 | Tap the selected entity again, or long-press it                                                                        |
+| Remove                                          | **Delete** tool: tap or drag over entities. Tap a quickbar slot to empty it                                            |
+| Copy / cut                                      | **Copy** or **Cut**: drag a rectangle. The copy is now in your hand, place it like an item                             |
+| Paste                                           | **Paste** (top bar) takes the last copy again. While holding a copy, **Older/Newer copy** go through the last 20       |
+| Clear an area                                   | **Clear**: drag a rectangle                                                                                            |
+| Quickbar                                        | While holding an item, tap an empty slot to save it. Tap a slot to take it                                             |
+| Import / export / image / book pages / settings | Menu (☰)                                                                                                              |
+| Back (Android)                                  | Closes windows, puts away the item, clears the selection                                                               |
+
+### Building like in the game
+
+Building by dragging follows Factorio's rules (from the game's wiki, changelogs and Friday Facts),
+for touch (long-press, then drag) and for the mouse (hold the left button and drag):
+
+- The row is locked to the direction you first drag in.
+- **Belts** turn to face the direction of the drag. To make a turn, let go, long-press the last
+  belt and drag the new way: it turns and connects with a curve.
+- **Smart belt building**: when a belt reaches something in its way (including a crossing belt),
+  it goes under it with the underground belts of the same tier, if they can reach.
+- Dragging belts **back** removes the ones you just built.
+- **Underground belts** are placed at their maximum distance: entrance, exit 4 / 6 / 8 tiles
+  further (yellow / red / blue), the next entrance right after it, and so on. **Pipes to ground**
+  the same with 9 tiles. If you let go in the middle of a gap, the exit is placed where you let go.
+  An underground pair at maximum distance is shown in green, as in the game.
+- **Electric poles** are placed at their maximum wire reach.
+- Other entities are placed next to each other. A **copy** is placed repeatedly, spaced by its size.
+- Like in the game, a copy is only pasted if nothing is in the way (pasting over the exact same
+  entities is fine and updates their settings).
+- A whole drag is one undo step.
 
 The touch UI turns on automatically on phones, tablets and in the app. Add `?touch=1` or
 `?touch=0` to the URL to force it on or off.

@@ -25,6 +25,7 @@ import { PaintBlueprintContainer } from './containers/PaintBlueprintContainer'
 import { PaintWireContainer } from './containers/PaintWireContainer'
 import { IEditorConfig, configure, config } from './common/config'
 import { IInsets, getArea, setInsets } from './UI/layout'
+import { clipboard } from './core/clipboard'
 import { TouchController, TouchTool } from './touch/TouchController'
 import FD from './core/factorioData'
 
@@ -50,6 +51,12 @@ export interface IEditorState {
     /** The item in hand can be flipped */
     holdingCanFlip: boolean
     holdingWire: boolean
+    /** The copied selection in hand comes from the clipboard (copy, cut, paste) */
+    holdingPaste: boolean
+    /** Number of copies in the clipboard history (newest first, at most 20) */
+    clipboardCount: number
+    /** Selected copy in the clipboard history (0 = newest) */
+    clipboardIndex: number
     canUndo: boolean
     canRedo: boolean
     /** A canvas dialog (inventory, entity settings) is open */
@@ -188,6 +195,9 @@ export class Editor {
             holdingTile: false,
             holdingCanFlip: false,
             holdingWire: false,
+            holdingPaste: false,
+            clipboardCount: clipboard.count,
+            clipboardIndex: clipboard.index,
             canUndo: G.bp.history.canUndo,
             canRedo: G.bp.history.canRedo,
             dialogOpen: Dialog.anyOpen(),
@@ -205,6 +215,7 @@ export class Editor {
             state.holdingWire = pc instanceof PaintWireContainer
             state.holdingCanFlip =
                 pc instanceof PaintBlueprintContainer && pc.canFlipOrRotateByCopying()
+            state.holdingPaste = pc instanceof PaintBlueprintContainer
         }
         return state
     }
@@ -222,6 +233,44 @@ export class Editor {
     }
     public set touchTool(tool: TouchTool) {
         this.touch.tool = tool
+    }
+
+    /** Takes an item in hand, as picking it from the inventory does */
+    public pickItem(itemName: string, direction = 0): boolean {
+        if (!FD.items[itemName]) return false
+        if (this.touch.tool !== 'select') this.touch.tool = 'select'
+        G.BPC.spawnPaintContainer(itemName, direction)
+        this.emitChange()
+        return true
+    }
+
+    /** Screen position (CSS px, relative to the canvas) of a map position given in tiles */
+    public tileToScreen(x: number, y: number): [number, number] {
+        return G.BPC.toScreen(x * 32, y * 32)
+    }
+
+    /** Builds the item in hand where its ghost is (the "Place" button) */
+    public placeHeld(): void {
+        G.BPC.placeAtGhost()
+        this.emitChange()
+    }
+
+    /** Takes the selected copy of the clipboard history in hand (Ctrl+V in the game) */
+    public paste(): boolean {
+        const entities = clipboard.current()
+        if (!entities) return false
+        if (this.touch.tool !== 'select') this.touch.tool = 'select'
+        G.BPC.spawnPaintContainer(entities, 0)
+        this.emitChange()
+        return true
+    }
+
+    /** While pasting: switches to an older (+1) or newer (-1) copy of the clipboard history */
+    public cyclePaste(step: 1 | -1): void {
+        if (!(G.BPC.paintContainer instanceof PaintBlueprintContainer)) return
+        const entities = clipboard.cycle(step)
+        if (entities) G.BPC.spawnPaintContainer(entities, 0)
+        this.emitChange()
     }
 
     /** Opens the inventory, or closes the topmost dialog if one is open */

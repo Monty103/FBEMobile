@@ -448,17 +448,22 @@ export class OverlayContainer extends Container {
                     fd.type === 'underground-belt' &&
                     (otherEntity.directionType === 'input'
                         ? otherEntity.direction
-                        : otherEntity.direction + (8 % 16)) === searchDirection
+                        : (otherEntity.direction + 8) % 16) === searchDirection
                 ) {
                     return
                 }
 
-                const searchingAlongY = searchDirection % 4 === 0
+                // directions use 16 steps: 0 north, 4 east, 8 south, 12 west
+                const searchingAlongY = searchDirection % 8 === 0
                 const distance = searchingAlongY
                     ? Math.abs(otherEntity.position.y - position.y)
                     : Math.abs(otherEntity.position.x - position.x)
 
-                const sign = searchDirection === 0 || searchDirection === 6 ? -1 : 1
+                const sign = searchDirection === 0 || searchDirection === 12 ? -1 : 1
+
+                // Like the game: the connection turns green when it is at maximum length
+                const atMaxDistance =
+                    distance === ((fd as { max_distance?: number }).max_distance || 10)
 
                 const lineParts = new Container()
                 lineParts.x = position.x * 32
@@ -478,6 +483,7 @@ export class OverlayContainer extends Container {
                         s.scale.set(data.scale)
                     }
                     s.anchor.set(0.5)
+                    if (atMaxDistance) s.tint = 0x7dff7d
                     s.x = searchingAlongY ? 0 : sign * i * 32
                     s.y = searchingAlongY ? sign * i * 32 : 0
                     lineParts.addChild(s)

@@ -5,10 +5,15 @@ import { PaintContainer } from './PaintContainer'
 import { PaintBlueprintEntityContainer } from './PaintBlueprintEntityContainer'
 import { BlueprintContainer } from './BlueprintContainer'
 import { IConnectionPoint } from '../core/WireConnections'
+import { IPoint, ITileArea } from '../types'
 
 export class PaintBlueprintContainer extends PaintContainer {
     private readonly bp: Blueprint
     private readonly entities = new Map<Entity, PaintBlueprintEntityContainer>()
+    /** Bounding box of the entities, relative to the ghost position (in tiles) */
+    private readonly bounds: { minX: number; minY: number; maxX: number; maxY: number }
+    /** True if the last placement was refused because something was in the way */
+    public lastPlaceBlocked = false
 
     public constructor(bpc: BlueprintContainer, entities: Entity[]) {
         super(bpc, 'blueprint')
@@ -33,6 +38,13 @@ export class PaintBlueprintContainer extends PaintContainer {
         const center = {
             x: Math.floor((minX + maxX) / 2),
             y: Math.floor((minY + maxY) / 2),
+        }
+
+        this.bounds = {
+            minX: minX - center.x,
+            minY: minY - center.y,
+            maxX: maxX - center.x,
+            maxY: maxY - center.y,
         }
 
         const entNrWhitelist = new Set(entities.map(e => e.entityNumber))
@@ -88,6 +100,37 @@ export class PaintBlueprintContainer extends PaintContainer {
 
     public override getItemName(): string {
         return 'blueprint'
+    }
+
+    /** Size of the copied selection in tiles (the spacing when it is dragged) */
+    public get tileSize(): IPoint {
+        return {
+            x: Math.ceil(this.bounds.maxX - this.bounds.minX),
+            y: Math.ceil(this.bounds.maxY - this.bounds.minY),
+        }
+    }
+
+    public override ghostArea(): ITileArea {
+        const b = this.bounds
+        return {
+            x: this.x / 32 + (b.minX + b.maxX) / 2,
+            y: this.y / 32 + (b.minY + b.maxY) / 2,
+            w: b.maxX - b.minX,
+            h: b.maxY - b.minY,
+        }
+    }
+
+    /** The copied entities (centered), to keep them in the clipboard history */
+    public get copiedEntities(): Entity[] {
+        return [...this.entities.keys()]
+    }
+
+    /** Like in the game, a paste only goes through if nothing is in the way */
+    public canPlace(): boolean {
+        for (const [, c] of this.entities) {
+            if (!c.canBuild()) return false
+        }
+        return true
     }
 
     public override rotate(_ccw?: boolean): void {}
@@ -159,6 +202,9 @@ export class PaintBlueprintContainer extends PaintContainer {
 
     public override placeEntityContainer(): void {
         if (!this.visible) return
+
+        this.lastPlaceBlocked = !this.canPlace()
+        if (this.lastPlaceBlocked) return
 
         this.bpc.bp.history.startTransaction('Create Entities')
 

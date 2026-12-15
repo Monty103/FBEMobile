@@ -27,6 +27,8 @@ import { TileContainer } from './TileContainer'
 import { PaintTileContainer } from './PaintTileContainer'
 import { PaintWireContainer } from './PaintWireContainer'
 import { Axis, IllegalFlipError, PaintContainer } from './PaintContainer'
+import { DragBuilder } from './DragBuilder'
+import { clipboard } from '../core/clipboard'
 import { PaintBlueprintContainer } from './PaintBlueprintContainer'
 import { GridData } from './GridData'
 import { WiresPanel } from '../UI/WiresPanel'
@@ -114,6 +116,8 @@ export class BlueprintContainer extends Container {
     private copyModeUpdateFn: (endX: number, endY: number) => void
     private deleteModeUpdateFn: (endX: number, endY: number) => void
     private copySettingsActive = false
+    /** The copy selection also removes the copied entities (cut) */
+    private copyModeCut = false
 
     // PIXI properties
     public readonly eventMode = 'static'
@@ -299,10 +303,24 @@ export class BlueprintContainer extends Container {
         }
 
         let draggingCreateMode = false
+        // Entities and pasted selections are built by dragging like in the game (see DragBuilder);
+        // tiles are painted freely and wires connect one entity at a time.
+        let dragBuilder: DragBuilder | undefined
+        const dragBuild = (): void => {
+            if (this.mode === EditorMode.PAINT) dragBuilder?.update()
+        }
         this.buildStart = (): boolean => {
             if (this.mode !== EditorMode.PAINT) return false
 
             draggingCreateMode = true
+
+            const pc = this.paintContainer
+            if (pc instanceof PaintEntityContainer || pc instanceof PaintBlueprintContainer) {
+                dragBuilder = new DragBuilder(this, pc)
+                dragBuilder.start()
+                this.gridData.on('update32', dragBuild)
+                return true
+            }
 
             this.paintContainer.placeEntityContainer()
 
@@ -315,8 +333,16 @@ export class BlueprintContainer extends Container {
 
             draggingCreateMode = false
 
+            if (dragBuilder) {
+                this.gridData.off('update32', dragBuild)
+                const builder = dragBuilder
+                dragBuilder = undefined
+                builder.end()
+                return
+            }
+
             constraint = undefined
-            this.paintContainer.setPosConstraint(undefined)
+            this.paintContainer?.setPosConstraint(undefined)
 
             this.gridData.off('update32', build)
         }
@@ -439,6 +465,39 @@ export class BlueprintContainer extends Container {
         this.updateHoverContainer()
     }
 
+    /** Moves the touch pointer (and with it the ghost of the item in hand) by screen pixels */
+    public moveTouchPointerBy(dx: number, dy: number): void {
+        const t = this.viewport.getTransform()
+        this.gridData.movePointerBy(dx / t.a, dy / t.d)
+        if (this.mode === EditorMode.PAINT) {
+            this.paintContainer.show()
+        }
+        this.updateHoverContainer()
+    }
+
+    /** True if the screen position is on the ghost of the item in hand */
+    public ghostContains(screenX: number, screenY: number): boolean {
+        if (this.mode !== EditorMode.PAINT || !this.paintContainer.visible) return false
+        const area = this.paintContainer.ghostArea()
+        if (!area) return false
+        const [wx, wy] = this.toWorld(screenX, screenY)
+        return (
+            Math.abs(wx / 32 - area.x) <= Math.max(0.5, area.w / 2) &&
+            Math.abs(wy / 32 - area.y) <= Math.max(0.5, area.h / 2)
+        )
+    }
+
+    /** Builds the item in hand where its ghost is */
+    public placeAtGhost(): boolean {
+        if (this.mode !== EditorMode.PAINT || !this.paintContainer.visible) return false
+        const pc = this.paintContainer
+        if (this.buildStart()) this.buildEnd()
+        if (pc instanceof PaintBlueprintContainer && pc.lastPlaceBlocked) {
+            G.logger({ text: "Can't paste here: something is in the way", type: 'warning' })
+        }
+        return true
+    }
+
     /** Clears the touch selection */
     public clearTouchPointer(): void {
         this.gridData.deactivatePointer()
@@ -543,14 +602,19 @@ export class BlueprintContainer extends Container {
         }
     }
 
-    public enterCopyMode(): boolean {
+    /**
+     * Starts selecting an area to copy (Ctrl+C in the game).
+     * With `cut`, the copied entities are also removed (Ctrl+X).
+     */
+    public enterCopyMode(cut = false): boolean {
         if (this.mode === EditorMode.COPY) return false
         if (this.mode === EditorMode.PAINT) this.paintContainer.destroy()
 
         this.updateHoverContainer(true)
         this.setMode(EditorMode.COPY)
+        this.copyModeCut = cut
 
-        this.overlayContainer.showSelectionArea(0x00d400)
+        this.overlayContainer.showSelectionArea(cut ? 0xff8c00 : 0x00d400)
 
         const startPos = { x: this.gridData.x32, y: this.gridData.y32 }
         this.copyModeUpdateFn = (endX: number, endY: number) => {
@@ -589,13 +653,22 @@ export class BlueprintContainer extends Container {
         this.setMode(EditorMode.NONE)
         this.updateHoverContainer()
 
-        if (!cancel && this.copyModeEntities.length !== 0) {
-            this.spawnPaintContainer(this.copyModeEntities)
-        }
-        for (const e of this.copyModeEntities) {
+        const entities = this.copyModeEntities
+        this.copyModeEntities = []
+        for (const e of entities) {
             EntityContainer.mappings.get(e.entityNumber).cursorBox = undefined
         }
-        this.copyModeEntities = []
+
+        if (!cancel && entities.length !== 0) {
+            this.spawnPaintContainer(entities)
+            if (this.paintContainer instanceof PaintBlueprintContainer) {
+                clipboard.push(this.paintContainer.copiedEntities)
+            }
+            if (this.copyModeCut) {
+                this.bp.removeEntities(entities)
+            }
+        }
+        this.copyModeCut = false
     }
 
     public enterDeleteMode(): boolean {
