@@ -13,6 +13,7 @@ import FD from './core/factorioData'
 import type { IInsets } from './UI/layout'
 
 export * from './core/bpString'
+export * from './core/rates'
 export { Editor, Book, Blueprint, GridPattern, FD }
 export type { IEditorState, IInsets }
 export default {

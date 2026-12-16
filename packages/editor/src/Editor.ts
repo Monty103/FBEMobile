@@ -7,7 +7,14 @@ import 'pixi.js/text'
 import 'pixi.js/graphics'
 import 'pixi.js/basis'
 
-import { Application, TextureSource, setBasisTranscoderPath, Assets } from 'pixi.js'
+import {
+    Application,
+    TextureSource,
+    setBasisTranscoderPath,
+    Assets,
+    Container,
+    Sprite,
+} from 'pixi.js'
 import EventEmitter from 'eventemitter3'
 import basisTranscoderJS from './basis/transcoder.1.16.4.js?url'
 import basisTranscoderWASM from './basis/transcoder.1.16.4.wasm?url'
@@ -28,6 +35,8 @@ import { IInsets, getArea, setInsets } from './UI/layout'
 import { clipboard } from './core/clipboard'
 import { TouchController } from './touch/TouchController'
 import FD from './core/factorioData'
+import { calculateRates, IRateOptions, IRateResult } from './core/rates'
+import F from './UI/controls/functions'
 
 /** Snapshot of what the editor is doing, for host UIs (e.g. the mobile toolbars) */
 export interface IEditorState {
@@ -81,10 +90,14 @@ const MODE_NAMES: Record<EditorMode, IEditorState['mode']> = {
 
 const itemLabel = (itemName: string): string => {
     if (itemName === 'blueprint') return 'Copied selection'
-    const item = FD.items[itemName]
-    const label = item?.localised_name as string | undefined
+    const item = FD.items[itemName] || FD.fluids[itemName] || FD.recipes[itemName]
+    const label = (item?.localised_name ?? FD.entities[itemName]?.localised_name) as
+        | string
+        | undefined
     return label || itemName.replace(/-/g, ' ')
 }
+
+const iconCache = new Map<string, Promise<string>>()
 
 export class Editor {
     public readonly events = new EventEmitter<EditorEvents>()
@@ -323,6 +336,56 @@ export class Editor {
         }
         this.emitChange()
         return true
+    }
+
+    /**
+     * Production and consumption rates of the selected area, like the Rate Calculator mod
+     * (all of the blueprint if nothing is selected)
+     */
+    public rates(options?: IRateOptions): IRateResult {
+        const selected = G.BPC.areaSelection
+        return calculateRates(selected.length ? selected : G.bp.entities.valuesArray(), options)
+    }
+
+    /** Display name of an item, fluid, recipe or entity */
+    public label(name: string): string {
+        return itemLabel(name)
+    }
+
+    /** The icon of an item, fluid, recipe or entity as an image (data URL), or '' if it has none */
+    public iconURL(name: string, size = 32): Promise<string> {
+        const key = `${name}@${size}`
+        let p = iconCache.get(key)
+        if (!p) {
+            p = this.renderIcon(name, size).catch(() => '')
+            iconCache.set(key, p)
+        }
+        return p
+    }
+
+    private async renderIcon(name: string, size: number): Promise<string> {
+        const iconName =
+            FD.items[name] || FD.fluids[name] || FD.recipes[name] ? name : Entity.getItemName(name)
+        const icon = F.CreateIcon(iconName, size, false)
+        // Textures load in the background: wait for them
+        const sprites: Sprite[] = []
+        const walk = (c: Container): void => {
+            if (c instanceof Sprite) sprites.push(c)
+            for (const child of c.children) walk(child as Container)
+        }
+        walk(icon)
+        for (let i = 0; i < 100 && sprites.some(s => s.texture.dynamic); i++) {
+            await new Promise(resolve => setTimeout(resolve, 50))
+        }
+        const holder = new Container()
+        holder.addChild(icon)
+        const url = await G.app.renderer.extract.base64({
+            target: holder,
+            frame: undefined,
+            resolution: 2,
+        })
+        holder.destroy({ children: true })
+        return url
     }
 
     /** Removes everything in the selected area */

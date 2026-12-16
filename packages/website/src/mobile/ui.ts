@@ -2,6 +2,7 @@ import { isMobile } from 'pixi.js'
 import type { Editor, IEditorState } from '@fbe/editor'
 import { icons, IconName } from './icons'
 import { ILibraryApp, ILibraryUI, initLibraryUI } from './libraryUI'
+import { initRatesUI } from './ratesUI'
 import {
     canShare,
     isNative,
@@ -115,6 +116,7 @@ const TEMPLATE = `
         ${button('data-act="import"', 'importIcon', 'Import blueprint', { extraClass: 'm-item' })}
         ${button('data-act="export"', 'exportIcon', 'Export blueprint string', { extraClass: 'm-item' })}
         ${button('data-act="image"', 'image', 'Save as image', { extraClass: 'm-item' })}
+        ${button('data-act="rates"', 'rate', 'Rates (whole blueprint)', { extraClass: 'm-item' })}
         <div class="m-book" id="m-book" hidden>
             ${button('data-act="book-prev"', 'left', 'Previous blueprint in book', { showLabel: false })}
             <span id="m-book-label"></span>
@@ -192,6 +194,10 @@ const TEMPLATE = `
             over the entities (or tap ${icons.select} Select, then drag). The bar at the bottom then
             lets you <b>copy</b> or <b>cut</b> them into your hand, <b>delete</b> them, or save them
             as a blueprint in the library. Tap the map to deselect.</li>
+        <li><b>Rates:</b> select an area and tap ${icons.rate} Rate (like the Rate Calculator mod):
+            what the machines make and use per second, minute, hour or in belts, which items are
+            short and how many more machines would cover it, and the electricity. Tap a row to see
+            the machines. The whole blueprint's rates are in the menu.</li>
         <li><b>Copy, cut &amp; paste:</b> a copy is in your hand: place it like an item (hold a
             second finger down and drag to place it several times). ${icons.paste} Paste takes the
             last copy again; the last 20 copies are kept. Rotate or flip a copy before placing it.</li>
@@ -274,6 +280,8 @@ export function initMobileUI(
         showString,
     })
 
+    const rates = initRatesUI(root, editor, showSheet)
+
     const updateBook = (): void => {
         const book = app.getBook()
         $('m-book').hidden = !book
@@ -320,6 +328,9 @@ export function initMobileUI(
                 break
             case 'library':
                 library.open()
+                break
+            case 'rates':
+                rates.open()
                 break
             case 'select':
                 closeSheet()
@@ -521,6 +532,12 @@ export function initMobileUI(
                         label: 'Delete',
                         danger: true,
                         run: () => editor.deleteAreaSelection(),
+                    },
+                    {
+                        id: 'arate',
+                        icon: 'rate',
+                        label: 'Rate',
+                        run: () => rates.open(),
                     },
                     {
                         id: 'asave',

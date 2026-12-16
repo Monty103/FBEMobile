@@ -66,6 +66,7 @@ So wrapping the site in an app wasn't possible. The input layer and the layout h
 | Do something with the selected area             | **Copy** or **Cut** (into your hand, place it like an item), **Delete**, **To library** (save as a blueprint), **Deselect**. A tap on the map or a two-finger tap also deselects |
 | Paste                                           | **Paste** (top bar) takes the last copy again. While holding a copy, **Older/Newer copy** go through the last 20                                                                 |
 | Quickbar                                        | While holding an item, tap an empty slot to save it. Tap a slot to take it. **Hold** a slot to empty it                                                                          |
+| Rates (Rate Calculator)                         | **Rate** in the bar of a selected area (or the menu, for the whole blueprint), see below                                                                                         |
 | Blueprint library                               | **Blueprints**: your blueprints and blueprint books, like the game's library (see below)                                                                                         |
 | Import / export / image / book pages / settings | Menu (☰)                                                                                                                                                                        |
 | Back (Android)                                  | Closes windows, puts away the item, clears the selection                                                                                                                         |
@@ -92,6 +93,24 @@ button and drag):
 - Like in the game, a copy is only pasted if nothing is in the way (pasting over the exact same
   entities is fine and updates their settings).
 - A whole drag is one undo step.
+
+### Rates (like the Rate Calculator mod)
+
+Select an area and tap **Rate** (the menu has the rates of the whole blueprint):
+
+- **Products**, **intermediates** and **ingredients** of the machines, per second, minute or hour,
+  or in yellow / red / blue belts. Intermediates show what is left over or missing, and how many
+  more of the machine that makes it would cover the shortfall. Tap a row to see the machines.
+- Counts crafting speed, modules and beacons (with the 2.0 beacon falloff), productivity, mining
+  drills, pumpjacks, offshore pumps, boilers, heat exchangers, reactors (neighbour bonus),
+  steam engines and turbines, solar panels, fuel for burners, and electricity used (with drain).
+- A blueprint doesn't store what a furnace smelts, the ore under a drill, the oil field yield,
+  the fuel or research bonuses: those are settings at the bottom of the screen.
+- Like the mod, everything is at full speed. Labs (science depends on the research), inserters,
+  quality and beacons outside the selection are not counted.
+
+The calculation is in `packages/editor/src/core/rates.ts`, the screen in
+`packages/website/src/mobile/ratesUI.ts`.
 
 ### Blueprint library
 
