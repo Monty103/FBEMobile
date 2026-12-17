@@ -4,7 +4,7 @@ import pako from 'pako'
 import { IBlueprint, IBlueprintBook, IBlueprintBookEntry } from '../types'
 import FD from './factorioData'
 import blueprintSchema from './blueprintSchema.json'
-import { Blueprint } from './Blueprint'
+import { Blueprint, getFactorioVersion } from './Blueprint'
 import { Book } from './Book'
 import { config } from '../common/config'
 
@@ -94,8 +94,12 @@ const nameMigrations: Record<string, string> = {
 
     // if (blueprintVersion < getFactorioVersion(0, 17, 10))
     '"grass-1"': '"landfill"',
-
-    // if (blueprintVersion < getFactorioVersion(2, 0, 0))
+}
+/**
+ * Renames of 2.0. Only for older strings: some of the old names are used again by 2.0 / Space Age
+ * (e.g. "stack-inserter", "fusion-reactor-equipment")
+ */
+const nameMigrations2: Record<string, string> = {
     ',"recipe":"rocket-control-unit"': '',
     ',"name":"rocket-control-unit"': ',"name":"raw-fish"',
     '"stack-inserter"': '"bulk-inserter"',
@@ -123,21 +127,35 @@ const nameMigrations: Record<string, string> = {
     '"fill-sulfuric-acid-barrel"': '"sulfuric-acid-barrel"',
 }
 const nameMigrationsRegex = new RegExp(Object.keys(nameMigrations).join('|'), 'g')
+const nameMigrations2Regex = new RegExp(Object.keys(nameMigrations2).join('|'), 'g')
+
+/** Whether the string was made by 2.0 or later (going by the highest "version" in it) */
+function isFrom2(json: string): boolean {
+    let max = 0
+    for (const m of json.matchAll(/"version":\s*(\d+)/g)) {
+        max = Math.max(max, Number(m[1]))
+    }
+    return max >= getFactorioVersion(2, 0, 0)
+}
+
+function migrateNames(json: string): string {
+    const migrated = json.replace(nameMigrationsRegex, match => nameMigrations[match])
+    return isFrom2(json)
+        ? migrated
+        : migrated.replace(nameMigrations2Regex, match => nameMigrations2[match])
+}
 
 function decode(str: string): Promise<Blueprint | Book> {
     return new Promise((resolve, reject) => {
         try {
             const decodedStr = Buffer.from(str.slice(1), 'base64')
-            const data = pako
-                .inflate(decodedStr, { to: 'string' })
-                .replace(nameMigrationsRegex, match => nameMigrations[match])
+            const data = migrateNames(pako.inflate(decodedStr, { to: 'string' }))
             const parsedData = JSON.parse(data)
             resolve(parsedData)
         } catch (e) {
             reject(new CorruptedBlueprintStringError(e))
         }
     }).then(data => {
-        console.log(data)
         if (validate(data)) {
             if (data.blueprint_book === undefined) {
                 return new Blueprint(data.blueprint)
