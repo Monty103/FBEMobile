@@ -3,3 +3,6 @@ packages/website/dist
 .env
 .env.*
 *.tsbuildinfo
+
+# Python environment for scripts/gamedata
+.venv/
