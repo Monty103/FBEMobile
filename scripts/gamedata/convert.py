@@ -1,0 +1,413 @@
+"""
+Turns the data.raw that load_prototypes.py writes (Factorio 2.1 with Quality and Space Age) into
+the game data the editor merges over its base game data (data.json from fbe.teoxoy.com).
+
+    python convert.py <raw.json> <data.json> <out.json>
+
+- Items, fluids, recipes, virtual signals and the inventory layout are replaced by the 2.1 ones.
+- Entities that data.json has keep their graphics; only their game values (crafting speed,
+  categories, modules, energy...) are updated to 2.1.
+- Space Age buildings are added without graphics (Wube doesn't publish them): the editor draws
+  them as labelled placeholders ("fbe_placeholder": true).
+- Icons that fbe.teoxoy.com doesn't have become "__fbe__/placeholder/<name>.png", which the
+  editor draws itself.
+- Qualities are added ("qualities").
+"""
+import json
+import re
+import sys
+
+PLACEHOLDER_ICON = '__fbe__/placeholder/{}.png'
+
+# Space Age buildings that can be in a blueprint. Vehicles, robots, plants and the platform hub
+# can't; elevated rails are drawn by the editor from its own dummy entities.
+NEW_ENTITIES = [
+    'agricultural-tower', 'asteroid-collector', 'big-mining-drill', 'biochamber', 'biolab',
+    'captive-biter-spawner', 'cargo-bay', 'crusher', 'cryogenic-plant', 'electromagnetic-plant',
+    'foundry', 'fusion-generator', 'fusion-reactor', 'heating-tower', 'lightning-collector',
+    'lightning-rod', 'railgun-turret', 'recycler', 'rocket-turret', 'stack-inserter',
+    'tesla-turret', 'thruster', 'turbo-splitter', 'turbo-transport-belt', 'turbo-underground-belt',
+    'turbo-loader',
+]
+
+# Game values of entities that the editor and the rate calculator read. Entities from data.json
+# get these from 2.1; everything else (graphics, fluid box layout, wire points) stays as it was.
+ENTITY_GAME_KEYS = {
+    'max_health', 'crafting_categories', 'crafting_speed', 'energy_usage', 'module_slots',
+    'allowed_effects', 'allowed_module_categories', 'effect_receiver', 'fixed_recipe',
+    'fixed_quality', 'mining_speed', 'resource_categories', 'resource_drain_rate_percent',
+    'uses_force_mining_productivity_bonus', 'distribution_effectivity',
+    'distribution_effectivity_bonus_per_quality_level', 'profile', 'beacon_counter',
+    'supply_area_distance', 'pumping_speed', 'fluid_usage_per_tick', 'maximum_temperature',
+    'effectivity', 'target_temperature', 'energy_consumption', 'consumption', 'neighbour_bonus',
+    'production', 'researching_speed', 'science_pack_drain_rate_percent', 'inputs', 'speed',
+    'max_distance', 'next_upgrade', 'rocket_parts_required', 'module_slots_quality_bonus',
+    'crafting_speed_quality_multiplier', 'energy_usage_quality_multiplier', 'buffer_capacity',
+    'max_power_output', 'perceived_performance', 'trash_inventory_size', 'result_inventory_size',
+    'source_inventory_size', 'vector_to_place_result',
+}
+ENERGY_SOURCE_GAME_KEYS = {
+    'type', 'usage_priority', 'drain', 'buffer_capacity', 'input_flow_limit', 'output_flow_limit',
+    'emissions_per_minute', 'effectivity', 'fuel_categories', 'fuel_inventory_size',
+    'burnt_inventory_size', 'max_temperature', 'min_working_temperature', 'specific_heat',
+    'max_transfer', 'burns_fluid', 'scale_fluid_usage', 'fluid_usage_per_tick',
+}
+# Keys that only hold graphics, sounds or effects of an entity (not needed without graphics)
+GRAPHICS_KEYS = {
+    'graphics_set', 'graphics_set_flipped', 'wet_mining_graphics_set', 'pictures', 'picture',
+    'animation', 'animations', 'working_visualisations', 'water_reflection', 'integration_patch',
+    'corpse', 'dying_explosion', 'damaged_trigger_effect', 'dying_trigger_effect', 'remnants',
+    'resistances', 'pipe_covers', 'pipe_picture', 'pipe_picture_frozen', 'smoke', 'light_flicker',
+    'frozen_patch', 'radius_visualisation_specification',
+    'belt_animation_set', 'structure', 'structure_patch', 'platform_picture',
+    'hand_base_picture', 'hand_open_picture', 'hand_closed_picture', 'hand_base_shadow',
+    'hand_open_shadow', 'hand_closed_shadow', 'folded_animation', 'preparing_animation',
+    'prepared_animation', 'attacking_animation', 'folding_animation', 'ending_attack_animation',
+    'starting_attack_animation', 'energy_glow_animation', 'base_picture', 'chargable_graphics',
+    'plumes', 'flame_effect', 'heat_glow', 'working_light_picture', 'lower_layer_picture',
+    'heat_lower_layer_picture', 'connection_patches_connected', 'connection_patches_disconnected',
+    'heat_connection_patches_connected', 'heat_connection_patches_disconnected', 'wire_shadow',
+    'alt_icon_draw_specification', 'open_door_trigger_effect', 'close_door_trigger_effect',
+    'graphics', 'arm_01_back_animation', 'shadow', 'frozen_patch_in', 'frozen_patch_out',
+    'stack_size_bonus_visualisation', 'turret_base_visualisation', 'beam',
+    'factoriopedia_simulation', 'factoriopedia_description', 'created_effect', 'crane',
+    'arm_color_gradient', 'monitor_visualization_tint', 'harvesting_procedure_points',
+    'planting_procedure_points', 'placeable_position_visualization', 'tile_buildability_rules',
+}
+
+
+# Keys of items and recipes that the editor doesn't use (combat, GUI and map details)
+UNUSED_KEYS = {
+    'crafting_machine_tint', 'enabled', 'unlock_results', 'allow_decomposition', 'auto_recycle',
+    'factoriopedia_alternative', 'factoriopedia_simulation', 'factoriopedia_description',
+    'hide_from_signal_gui', 'hide_from_player_crafting', 'hide_from_stats', 'attack_parameters',
+    'capsule_action', 'ammo_type', 'random_tint_color', 'select', 'alt_select',
+    'super_forced_select', 'reverse_select', 'alt_reverse_select', 'spoil_to_trigger_result',
+    'default_import_location', 'localised_description', 'requester_paste_multiplier',
+    'surface_conditions', 'resistances', 'durability_description_key', 'durability_description_value',
+}
+
+
+def is_sprite(v):
+    # (collision masks also have "layers", as a dict)
+    return isinstance(v, dict) and ('filename' in v or 'filenames' in v
+                                    or isinstance(v.get('layers'), list)
+                                    or 'stripes' in v or 'sheet' in v or 'sheets' in v)
+
+
+def strip(v, depth=0):
+    """Removes graphics and sounds; keeps the game values"""
+    if isinstance(v, dict):
+        out = {}
+        for k, x in v.items():
+            if k in GRAPHICS_KEYS or 'sound' in k or k.endswith('_sprites') or is_sprite(x):
+                continue
+            x = strip(x, depth + 1)
+            if x is None or x == {} or x == []:
+                continue
+            out[k] = x
+        return out
+    if isinstance(v, list):
+        out = [strip(x, depth + 1) for x in v if not is_sprite(x)]
+        return [x for x in out if x is not None]
+    return v
+
+
+def file_names(v, out):
+    if isinstance(v, str):
+        if v.endswith('.png'):
+            out.add(v)
+    elif isinstance(v, dict):
+        for x in v.values():
+            file_names(x, out)
+    elif isinstance(v, list):
+        for x in v:
+            file_names(x, out)
+    return out
+
+
+def label(name):
+    """english-name -> English name (the game's names are sentence case like this)"""
+    s = name.replace('-', ' ')
+    s = re.sub(r'\bem\b', 'EM', s)
+    return s[:1].upper() + s[1:]
+
+
+def main(raw_path, fbe_path, out_path):
+    src = json.load(open(raw_path))
+    raw = src['raw']
+    fbe = json.load(open(fbe_path))
+    available = file_names(fbe, set())
+
+    def proto(kind_types, name):
+        for t in kind_types:
+            p = raw.get(t, {}).get(name)
+            if p:
+                return p
+        return None
+
+    item_types = sorted(t for t, v in raw.items()
+                        if any('stack_size' in p for p in v.values()) and t != 'space-platform-starter-pack')
+    all_items = {n: p for t in item_types for n, p in raw[t].items()}
+
+    def icon_of(p, fallback):
+        """Icon fields of a prototype: its own if the files exist, else the base game's, else a placeholder"""
+        if p.get('icons'):
+            files = [i.get('icon') for i in p['icons']]
+            if all(f in available for f in files):
+                return {'icons': [{k: v for k, v in i.items() if k != 'floating'} for i in p['icons']]}
+        elif p.get('icon') and p['icon'] in available:
+            out = {'icon': p['icon']}
+            if p.get('icon_size'):
+                out['icon_size'] = p['icon_size']
+            return out
+        if fallback and (fallback.get('icon') or fallback.get('icons')):
+            return {k: fallback[k] for k in ('icon', 'icons', 'icon_size') if k in fallback}
+        return {'icon': PLACEHOLDER_ICON.format(p['name']), 'icon_size': 64}
+
+    def with_icon(p, old):
+        out = strip({k: v for k, v in p.items() if k not in ('icon', 'icons', 'icon_size', 'pictures',
+                                                              'dark_background_icon', 'dark_background_icons')
+                     and k not in UNUSED_KEYS})
+        out.update(icon_of(p, old))
+        if old and old.get('localised_name'):
+            out['localised_name'] = old['localised_name']
+        else:
+            out['localised_name'] = label(p['name'])
+        return out
+
+    placeholder_icons = set()
+
+    # ---- Entities ----
+    entity_types = {t for t, v in raw.items() if any('collision_box' in p for p in v.values())}
+    entities = {}
+    for name, old in fbe['entities'].items():
+        p = proto(entity_types, name)
+        if not p:
+            continue
+        patch = {k: v for k, v in p.items() if (k in ENTITY_GAME_KEYS or 'quality' in k)}
+        for k in ENTITY_GAME_KEYS:
+            # 2.1 dropped it (e.g. basic-crafting): remove it here too
+            if k in old and k not in p and k not in ('next_upgrade',):
+                patch[k] = None
+        if isinstance(p.get('energy_source'), dict) and isinstance(old.get('energy_source'), dict):
+            es = {k: v for k, v in p['energy_source'].items() if k in ENERGY_SOURCE_GAME_KEYS}
+            patch['energy_source'] = {**old['energy_source'], **es}
+        patch = {k: v for k, v in strip(patch).items()} | {k: None for k, v in patch.items() if v is None}
+        changed = {k: v for k, v in patch.items() if old.get(k) != v}
+        if changed:
+            entities[name] = changed
+    for name in NEW_ENTITIES:
+        p = proto(entity_types, name)
+        if not p:
+            print('missing entity', name, file=sys.stderr)
+            continue
+        item = all_items.get(name)
+        e = strip({k: v for k, v in p.items() if k not in ('icon', 'icons', 'icon_size')})
+        e.update(icon_of(p, None))
+        e['localised_name'] = label(name)
+        e['fbe_placeholder'] = True
+        if item and item.get('flags'):
+            e.setdefault('flags', [])
+        entities[name] = e
+
+    # ---- Items ----
+    tiles = set(fbe['tiles'])
+    items = {}
+    for name, p in all_items.items():
+        old = fbe['items'].get(name)
+        if p.get('hidden') and not old:
+            continue
+        i = with_icon(p, old)
+        if old:
+            # How the editor places it (it draws elevated rails from its own dummy entities)
+            for k in ('rails', 'place_result', 'place_as_tile'):
+                if k in old:
+                    i[k] = old[k]
+        # Tiles of Space Age aren't in the editor (no graphics)
+        pat = i.get('place_as_tile')
+        if pat and pat.get('result') not in tiles:
+            del i['place_as_tile']
+        items[name] = i
+    # Items of the base game data that 2.1 doesn't have anymore stay (old blueprints use them)
+    for name, old in fbe['items'].items():
+        items.setdefault(name, old)
+
+    fluids = {}
+    for name, p in raw.get('fluid', {}).items():
+        if p.get('hidden') and name not in fbe['fluids']:
+            continue
+        fluids[name] = with_icon(p, fbe['fluids'].get(name))
+
+    signals = dict(fbe['signals'])
+    for name, p in raw.get('virtual-signal', {}).items():
+        if name not in signals and not p.get('hidden'):
+            signals[name] = with_icon(p, None)
+
+    # ---- Recipes ----
+    def main_product(r):
+        res = r.get('results') or []
+        if r.get('main_product'):
+            return r['main_product']
+        if len(res) == 1:
+            return res[0]['name']
+        return None
+
+    recipes = {}
+    for name, p in raw.get('recipe', {}).items():
+        cats = p.get('categories') or ['crafting']
+        if p.get('hidden') and 'recycling' not in cats and name not in fbe['recipes']:
+            continue
+        r = strip({k: v for k, v in p.items() if k not in ('icon', 'icons', 'icon_size') and k not in UNUSED_KEYS})
+        r['categories'] = cats
+        r.pop('category', None)
+        old = fbe['recipes'].get(name)
+        recycled = items.get(name[:-len('-recycling')]) if name.endswith('-recycling') else None
+        if recycled and icon_of(p, old).get('icon', '').startswith('__fbe__/'):
+            # The recycling icon is the item's icon on a recycling symbol: use the item's
+            r.update({k: recycled[k] for k in ('icon', 'icons', 'icon_size') if k in recycled})
+        else:
+            own = icon_of(p, old) if p.get('icon') or p.get('icons') else None
+            mp = main_product(p)
+            prod = items.get(mp) or fluids.get(mp)
+            prod_icon = {k: prod[k] for k in ('icon', 'icons', 'icon_size') if k in prod} if prod else None
+            if own and not own.get('icon', '').startswith('__fbe__/'):
+                r.update(own)
+            elif prod_icon and not prod_icon.get('icon', '').startswith('__fbe__/'):
+                # (e.g. casting recipes, whose icons have the molten metal on top of the product)
+                r.update(prod_icon)
+            else:
+                r.update(own or prod_icon or icon_of(p, old))
+        if old and old.get('localised_name'):
+            r['localised_name'] = old['localised_name']
+        else:
+            mp = main_product(p)
+            prod = items.get(mp) or fluids.get(mp)
+            r['localised_name'] = prod['localised_name'] if prod and not name.endswith('-recycling') \
+                else label(name)
+            if name.endswith('-recycling') and prod is None:
+                base = items.get(name[:-len('-recycling')])
+                if base:
+                    r['localised_name'] = base['localised_name'] + ' recycling'
+        recipes[name] = r
+
+    # ---- Qualities ----
+    qualities = {}
+    for name, p in raw.get('quality', {}).items():
+        if p.get('hidden'):
+            continue
+        q = with_icon(p, None)
+        c = p.get('color', [1, 1, 1])
+        if isinstance(c, dict):
+            c = [c.get('r', 0), c.get('g', 0), c.get('b', 0)]
+        if max(c[:3]) > 1:
+            c = [x / 255 for x in c[:3]]
+        q['color'] = c[:3]
+        qualities[name] = q
+
+    # ---- Inventory layout (groups, subgroups, then entries by order) ----
+    groups = raw.get('item-group', {})
+    subgroups = raw.get('item-subgroup', {})
+    entries = {}
+
+    def add_entry(p, data):
+        if p.get('hidden') or p['name'] in entries:
+            return
+        sg = p.get('subgroup') or ('fluid' if p['type'] == 'fluid' else 'other')
+        if sg not in subgroups:
+            return
+        e = {'name': p['name'], 'order': p.get('order', '')}
+        for k in ('icon', 'icons', 'icon_size'):
+            if k in data:
+                e[k] = data[k]
+        entries[p['name']] = (sg, e)
+
+    for name, p in all_items.items():
+        if name in items:
+            add_entry(p, items[name])
+    for name, p in raw.get('fluid', {}).items():
+        if name in fluids:
+            add_entry(p, fluids[name])
+    for name, p in raw.get('virtual-signal', {}).items():
+        if name in signals:
+            add_entry(p, signals[name])
+    for name, p in raw.get('recipe', {}).items():
+        if name in recipes and name not in items and name not in fluids:
+            sg = p.get('subgroup')
+            if not sg:
+                mp = main_product(p)
+                sg = (all_items.get(mp) or raw.get('fluid', {}).get(mp) or {}).get('subgroup')
+            if sg:
+                add_entry({**p, 'subgroup': sg}, recipes[name])
+
+    layout = []
+    for gname, g in sorted(groups.items(), key=lambda kv: (kv[1].get('order', ''), kv[0])):
+        sgs = []
+        for sname, s in sorted(subgroups.items(), key=lambda kv: (kv[1].get('order', ''), kv[0])):
+            if s.get('group') != gname:
+                continue
+            its = sorted((e for sg, e in entries.values() if sg == sname),
+                         key=lambda e: (e['order'], e['name']))
+            if its:
+                sgs.append({'name': sname, 'order': s.get('order', ''), 'items': its})
+        if not sgs:
+            continue
+        old = next((x for x in fbe['inventoryLayout'] if x['name'] == gname), None)
+        lg = {'name': gname, 'order': g.get('order', ''), 'subgroups': sgs,
+              'localised_name': old['localised_name'] if old else label(gname)}
+        lg.update(icon_of(g, old))
+        layout.append(lg)
+    # The editor's creative group (infinity chests, etc.: hidden in the game)
+    layout += [g for g in fbe['inventoryLayout'] if g['name'] == 'creative']
+
+    def collect_placeholders(v):
+        for f in file_names(v, set()):
+            if f.startswith('__fbe__/placeholder/'):
+                placeholder_icons.add(f)
+    for part in (items, fluids, recipes, signals, entities, qualities, layout):
+        collect_placeholders(part)
+
+    out = {
+        'version': src['version'],
+        'mods': ['base', 'elevated-rails', 'quality', 'recycler', 'space-age'],
+        'items': items,
+        'fluids': fluids,
+        'signals': signals,
+        'recipes': recipes,
+        'entities': entities,
+        'qualities': qualities,
+        'inventoryLayout': layout,
+        'resources': resources(raw),
+        'plants': {n: {'growth_ticks': p.get('growth_ticks'),
+                       'results': (p.get('minable') or {}).get('results', []),
+                       'seed': next((i for i, x in all_items.items() if x.get('plant_result') == n), None)}
+                   for n, p in raw.get('plant', {}).items()},
+    }
+    json.dump(out, open(out_path, 'w'), separators=(',', ':'), sort_keys=True)
+    print(f"items {len(items)}, fluids {len(fluids)}, recipes {len(recipes)}, "
+          f"entities {len(entities)} ({sum(1 for e in entities.values() if e.get('fbe_placeholder'))} new), "
+          f"qualities {len(qualities)}, placeholder icons {len(placeholder_icons)}", file=sys.stderr)
+
+
+def resources(raw):
+    """Mining results of resources (for mining drills in the rate calculator)"""
+    out = {}
+    for name, p in raw.get('resource', {}).items():
+        m = p.get('minable') or {}
+        results = m.get('results') or ([{'type': 'item', 'name': m['result'], 'amount': m.get('count', 1)}]
+                                       if m.get('result') else [])
+        out[name] = {
+            'category': p.get('category', 'basic-solid'),
+            'mining_time': m.get('mining_time', 1),
+            'results': results,
+            'required_fluid': m.get('required_fluid'),
+            'fluid_amount': m.get('fluid_amount', 0),
+            'infinite': bool(p.get('infinite')),
+            'normal': p.get('normal'),
+            'minimum': p.get('minimum'),
+        }
+    return out
+
+
+if __name__ == '__main__':
+    main(*sys.argv[1:])

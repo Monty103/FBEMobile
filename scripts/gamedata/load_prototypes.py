@@ -64,10 +64,13 @@ def main(root: str, defines_path: str, out_path: str) -> None:
     lua.execute(r'''
         local json_defines = py_defines
         -- minimal serpent (used for error messages and a few deep copies)
-        local function dump(v, indent)
+        local function dump(v, seen)
             if type(v) ~= "table" then return tostring(v) end
+            seen = seen or {}
+            if seen[v] then return "{...}" end
+            seen[v] = true
             local parts = {}
-            for k, x in pairs(v) do parts[#parts + 1] = tostring(k) .. " = " .. dump(x) end
+            for k, x in pairs(v) do parts[#parts + 1] = tostring(k) .. " = " .. dump(x, seen) end
             return "{" .. table.concat(parts, ", ") .. "}"
         end
         serpent = { block = dump, line = dump, dump = dump }
@@ -88,6 +91,8 @@ def main(root: str, defines_path: str, out_path: str) -> None:
         local function self() return stub end
         stub_mt.__index = self
         stub_mt.__call = self
+        -- game code writes into what it loaded (sprite data...): the stand-in must stay empty
+        stub_mt.__newindex = function() end
         for _, m in ipairs({ "__add", "__sub", "__mul", "__div", "__mod", "__pow", "__unm", "__concat" }) do
             stub_mt[m] = self
         end
@@ -102,7 +107,12 @@ def main(root: str, defines_path: str, out_path: str) -> None:
             local c = current()
             local mod, path, src, _ = py_require(name, c.mod, c.dir)
             if path == nil then
-                -- a stand-in for game-only graphics/sound modules: any field or call gives itself
+                if name:find("graphics") then
+                    -- sprite data (util.sprite_load): sizes are read as numbers
+                    return setmetatable({ width = 1, height = 1, shift = { 0, 0 }, line_length = 1,
+                                          frames = 1, frame_count = 1, direction_count = 1 }, stub_mt)
+                end
+                -- a stand-in for game-only sound modules: any field or call gives itself
                 return stub
             end
             if cache[path] ~= nil then return cache[path] end
@@ -151,6 +161,8 @@ def main(root: str, defines_path: str, out_path: str) -> None:
             return t
         return v
 
+    # 2.1 moved default_icon_size into defines.constant
+    defines.setdefault('constant', {'default_icon_size': defines.get('default_icon_size', 64)})
     g.defines = to_lua(defines)
     for m in MODS:
         g.mods[m] = version
