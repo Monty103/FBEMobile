@@ -14,16 +14,25 @@ export interface IEditorConfig {
      * pluggable: the native app uses a native HTTP request, the website uses a proxy.
      */
     fetchExternal: (url: string) => Promise<Response>
+    /**
+     * Adds the Factorio 2.1 game data with Quality and Space Age (made by scripts/gamedata from
+     * Wube's published prototype definitions) over the base game data.
+     */
+    expansion: boolean
 }
 
 export const config: IEditorConfig = {
     dataUrl: '/data',
     fetchExternal: url => fetch(`/corsproxy?url=${encodeURIComponent(url)}`),
+    expansion: true,
 }
 
 export function configure(options: Partial<IEditorConfig>): void {
     if (options.dataUrl !== undefined) {
         config.dataUrl = options.dataUrl.replace(/\/+$/, '')
+    }
+    if (options.expansion !== undefined) {
+        config.expansion = options.expansion
     }
     if (options.fetchExternal !== undefined) {
         config.fetchExternal = options.fetchExternal

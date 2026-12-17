@@ -101,6 +101,7 @@ export const icons = {
     more: svg(
         '<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>'
     ),
+    quality: svg('<path d="M12 3 21 12l-9 9-9-9 9-9z"/><path d="M12 8v8M8 12h8"/>'),
     rate: svg(
         '<path d="M12 14l4-5"/><path d="M3.3 17a9 9 0 1 1 17.4 0"/><circle cx="12" cy="14" r="1.5"/>'
     ),

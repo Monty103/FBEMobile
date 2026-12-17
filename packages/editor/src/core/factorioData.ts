@@ -130,6 +130,24 @@ function getModulesFor(entityName: string): ModulePrototype[] {
     )
 }
 
+/** Categories of a recipe (2.1 has `categories`, older data `category`) */
+export function recipeCategories(r: RecipePrototype): readonly string[] {
+    const c = r as unknown as { categories?: string[]; category?: string }
+    return c.categories ?? [c.category ?? 'crafting']
+}
+
+/** Fuel categories of an item (2.1 has `fuel_categories`, older data `fuel_category`) */
+export function fuelCategories(item: ItemPrototype | undefined): readonly string[] {
+    if (!item) return []
+    const i = item as unknown as { fuel_categories?: string[]; fuel_category?: string }
+    return i.fuel_categories ?? (i.fuel_category ? [i.fuel_category] : [])
+}
+
+/** Space Age buildings have no public graphics: the editor draws them as labelled boxes */
+export function isPlaceholder(e: EntityWithOwnerPrototype | undefined): boolean {
+    return !!(e as { fbe_placeholder?: boolean } | undefined)?.fbe_placeholder
+}
+
 export function recipeSupportsModule(recipe: string, module: ModulePrototype): boolean {
     const r = FD.recipes[recipe]
     if (r.allowed_module_categories && !r.allowed_module_categories.includes(module.category))
@@ -739,6 +757,99 @@ export function getColor(
     }
 }
 
+/** A quality (Quality mod). Multipliers that are left out use the game's defaults. */
+export interface IQuality {
+    name: string
+    level: number
+    next?: string
+    next_probability?: number
+    chain_probability?: number
+    /** [r, g, b], 0..1 */
+    color: [number, number, number]
+    localised_name: string
+    order?: string
+    icon?: string
+    icons?: IconData[]
+    icon_size?: number
+    default_multiplier?: number
+    crafting_machine_speed_multiplier?: number
+    crafting_machine_energy_usage_multiplier?: number
+    beacon_power_usage_multiplier?: number
+    mining_drill_resource_drain_multiplier?: number
+    module_speed_multiplier?: number
+    module_productivity_multiplier?: number
+    module_consumption_multiplier?: number
+    module_pollution_multiplier?: number
+    module_quality_multiplier?: number
+}
+
+export interface IResource {
+    category: string
+    mining_time: number
+    results: { type: 'item' | 'fluid'; name: string; amount?: number; probability?: number }[]
+    required_fluid?: string
+    fluid_amount: number
+    infinite: boolean
+    normal?: number
+}
+
+export interface IPlant {
+    growth_ticks: number
+    results: { type: 'item'; name: string; amount: number }[]
+    seed?: string
+}
+
+/** The 2.1 game data (scripts/gamedata/convert.py) merged over the base game data */
+export interface IExpansionData {
+    version: string
+    mods: string[]
+    items: Record<string, ItemPrototype>
+    fluids: Record<string, FluidPrototype>
+    signals: Record<string, VirtualSignalPrototype>
+    recipes: Record<string, RecipePrototype>
+    /** Patches of game values for entities of the base data, whole entities for new ones */
+    entities: Record<string, Record<string, unknown>>
+    qualities: Record<string, IQuality>
+    inventoryLayout: InventoryLayoutGroup[]
+    resources: Record<string, IResource>
+    plants: Record<string, IPlant>
+}
+
+const NORMAL_QUALITY: IQuality = {
+    name: 'normal',
+    level: 0,
+    color: [0.7, 0.7, 0.7],
+    localised_name: 'Normal',
+}
+
+/** A quality by name (normal if it is unknown or not given) */
+export function getQuality(name?: string): IQuality {
+    return (name && FD.qualities[name]) || FD.qualities.normal || NORMAL_QUALITY
+}
+
+/** Qualities from normal to the best one, in the game's order */
+export function qualityList(): IQuality[] {
+    const list: IQuality[] = []
+    let q: IQuality | undefined = getQuality('normal')
+    while (q && !list.includes(q)) {
+        list.push(q)
+        q = q.next ? FD.qualities[q.next] : undefined
+    }
+    return list
+}
+
+type QualityMultiplier =
+    | 'crafting_machine_speed_multiplier'
+    | 'module_speed_multiplier'
+    | 'module_productivity_multiplier'
+    | 'module_consumption_multiplier'
+    | 'module_pollution_multiplier'
+    | 'module_quality_multiplier'
+/** A multiplier of a quality; left out means `default_multiplier` (1 + 0.3 × level) */
+export function qualityMultiplier(q: IQuality, key?: QualityMultiplier): number {
+    return (key && q[key]) ?? q.default_multiplier ?? 1 + 0.3 * q.level
+}
+
 // @ts-ignore
 const FD: {
     items: Record<string, ItemPrototype>
@@ -752,14 +863,20 @@ const FD: {
     utilityConstants: UtilityConstants
     guiStyle: GuiStyle
     defines: typeof defines
+    /** Qualities (normal only without the 2.1 data) */
+    qualities: Record<string, IQuality>
+    /** Mining results of resources (only with the 2.1 data) */
+    resources: Record<string, IResource>
+    plants: Record<string, IPlant>
+    /** Version of the game data (2.1.x with Space Age, or undefined for the base game data) */
+    version?: string
     // treesAndRocks: Record<string, TreeOrRock>
 
     getModulesFor: (entityName: string) => ModulePrototype[]
 } = {}
 
-export function loadData(str: string): void {
+export function loadData(str: string, expansion?: IExpansionData): void {
     const data = JSON.parse(str)
-    console.log(data)
     FD.items = data.items
     FD.fluids = data.fluids
     FD.signals = data.signals
@@ -772,6 +889,12 @@ export function loadData(str: string): void {
     FD.guiStyle = data.guiStyle
     FD.defines = data.defines
     FD.getModulesFor = getModulesFor
+    FD.qualities = { normal: NORMAL_QUALITY }
+    FD.resources = {}
+    FD.plants = {}
+    FD.version = undefined
+
+    if (expansion) mergeExpansion(expansion)
 
     for (const e of Object.values(FD.entities)) {
         // separate fast_replaceable_group since we don't support fast replacing different types
@@ -781,6 +904,39 @@ export function loadData(str: string): void {
             e.fast_replaceable_group = 'underground-belt'
         }
     }
+}
+
+/**
+ * Puts the 2.1 data (Quality, Space Age) over the base game data: items, fluids, recipes and
+ * signals are replaced, entities keep their graphics and get the 2.1 game values, and Space Age
+ * buildings are added (drawn as placeholders).
+ */
+function mergeExpansion(x: IExpansionData): void {
+    FD.items = x.items
+    FD.fluids = x.fluids
+    FD.signals = x.signals
+    FD.recipes = x.recipes
+    FD.inventoryLayout = x.inventoryLayout
+    FD.qualities = Object.keys(x.qualities).length ? x.qualities : FD.qualities
+    FD.resources = x.resources ?? {}
+    FD.plants = x.plants ?? {}
+    FD.version = x.version
+    const entities = { ...FD.entities }
+    for (const [name, patch] of Object.entries(x.entities)) {
+        if (patch.fbe_placeholder) {
+            entities[name] = patch as unknown as EntityWithOwnerPrototype
+            continue
+        }
+        const old = entities[name]
+        if (!old) continue
+        const e = { ...old } as Record<string, unknown>
+        for (const [k, v] of Object.entries(patch)) {
+            if (v === null) delete e[k]
+            else e[k] = v
+        }
+        entities[name] = e as unknown as EntityWithOwnerPrototype
+    }
+    FD.entities = entities
 }
 
 export default FD

@@ -27,6 +27,7 @@ import FD, {
     hasModuleFunctionality,
     recipeSupportsModule,
     getModuleInventoryIndex,
+    recipeCategories,
 } from './factorioData'
 import { Blueprint } from './Blueprint'
 import { getBeltWireConnectionIndex } from './spriteDataBuilder'
@@ -51,6 +52,7 @@ export interface EntityEvents {
     directionType: []
     recipe: [recipe: string]
     modules: [modules: (string | undefined)[]]
+    quality: []
     splitterInputPriority: [priority: FilterPriority]
     splitterOutputPriority: [priority: FilterPriority]
     splitterFilter: []
@@ -252,6 +254,71 @@ export class Entity extends EventEmitter<EntityEvents> {
         this.m_BP.history.commitTransaction()
     }
 
+    /** Quality of the entity (Quality mod) */
+    public get quality(): string {
+        return this.m_rawEntity.quality ?? 'normal'
+    }
+    public set quality(quality: string) {
+        const value = quality === 'normal' ? undefined : quality
+        if (this.m_rawEntity.quality === value) return
+        this.m_BP.history
+            .updateValue(this.m_rawEntity, 'quality', value, 'Change quality')
+            .onDone(() => this.emit('quality'))
+            .commit()
+    }
+
+    /** Quality of the recipe: the quality of its ingredients and (without quality effect) products */
+    public get recipeQuality(): string {
+        return this.m_rawEntity.recipe_quality ?? 'normal'
+    }
+    public set recipeQuality(quality: string) {
+        const value = quality === 'normal' ? undefined : quality
+        if (this.m_rawEntity.recipe_quality === value) return
+        this.m_BP.history
+            .updateValue(this.m_rawEntity, 'recipe_quality', value, 'Change recipe quality')
+            .onDone(() => this.emit('quality'))
+            .commit()
+    }
+
+    /** Quality of the module in each module slot (undefined for empty slots) */
+    public get moduleQualities(): (string | undefined)[] {
+        const items = this.m_rawEntity.items
+        const out = new Array<string | undefined>(this.moduleSlots)
+        if (!items || !Array.isArray(items)) return out
+        const inventory = getModuleInventoryIndex(this.entityData)
+        for (const item of items) {
+            for (const inv of item.items.in_inventory ?? []) {
+                if (inv.inventory === inventory) out[inv.stack] = item.id.quality ?? 'normal'
+            }
+        }
+        return out
+    }
+
+    /** Sets the quality of all modules of the entity */
+    public setModulesQuality(quality: string): void {
+        const items = this.m_rawEntity.items
+        if (!items || !Array.isArray(items)) return
+        const inventory = getModuleInventoryIndex(this.entityData)
+        const value = quality === 'normal' ? undefined : quality
+        // Module entries are only in the module inventory; others (fuel...) are kept as they are
+        const next = util.duplicate(items).map(item => {
+            const inModules = item.items.in_inventory?.some(inv => inv.inventory === inventory)
+            if (!inModules || !getModuleInventoryIndex(this.entityData)) return item
+            const id = { ...item.id }
+            if (value) id.quality = value
+            else delete id.quality
+            return { ...item, id }
+        })
+        if (util.areObjectsEquivalent(next, items)) return
+        this.m_BP.history
+            .updateValue(this.m_rawEntity, 'items', next, 'Change module quality')
+            .onDone(() => {
+                this.emit('modules', this.modules)
+                this.emit('quality')
+            })
+            .commit()
+    }
+
     /** Recipes this entity can accept */
     public get acceptedRecipes(): string[] {
         const e = this.entityData
@@ -259,7 +326,8 @@ export class Entity extends EventEmitter<EntityEvents> {
 
         return Object.keys(FD.recipes)
             .map(k => FD.recipes[k])
-            .filter(recipe => e.crafting_categories.includes(recipe.category || 'crafting'))
+            .filter(recipe => !recipe.hidden || recipe.name === this.recipe)
+            .filter(recipe => recipeCategories(recipe).some(c => e.crafting_categories.includes(c)))
             .map(recipe => recipe.name)
     }
 
@@ -897,7 +965,7 @@ export class Entity extends EventEmitter<EntityEvents> {
             this.type === 'assembling-machine' &&
             this.name !== 'assembling-machine' &&
             tRecipe &&
-            FD.recipes[tRecipe].category === 'crafting-with-fluid'
+            recipeCategories(FD.recipes[tRecipe]).includes('crafting-with-fluid')
         ) {
             this.direction = sourceEntity.direction
         }

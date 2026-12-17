@@ -67,6 +67,7 @@ So wrapping the site in an app wasn't possible. The input layer and the layout h
 | Paste                                           | **Paste** (top bar) takes the last copy again. While holding a copy, **Older/Newer copy** go through the last 20                                                                 |
 | Quickbar                                        | While holding an item, tap an empty slot to save it. Tap a slot to take it. **Hold** a slot to empty it                                                                          |
 | Rates (Rate Calculator)                         | **Rate** in the bar of a selected area (or the menu, for the whole blueprint), see below                                                                                         |
+| Quality                                         | **Quality** in the bar of a selected entity or area: quality of the buildings, their modules and their recipes                                                                   |
 | Blueprint library                               | **Blueprints**: your blueprints and blueprint books, like the game's library (see below)                                                                                         |
 | Import / export / image / book pages / settings | Menu (☰)                                                                                                                                                                        |
 | Back (Android)                                  | Closes windows, puts away the item, clears the selection                                                                                                                         |
@@ -104,10 +105,19 @@ Select an area and tap **Rate** (the menu has the rates of the whole blueprint):
 - Counts crafting speed, modules and beacons (with the 2.0 beacon falloff), productivity, mining
   drills, pumpjacks, offshore pumps, boilers, heat exchangers, reactors (neighbour bonus),
   steam engines and turbines, solar panels, fuel for burners, and electricity used (with drain).
+- **Quality** (2.1 values): quality of buildings (crafting speed, power, beacon strength, energy
+  output), of modules (stronger effects) and of recipes. Quality modules split the products into
+  qualities with the game's chances, shown with a coloured badge.
+- **Space Age** machines: foundry, electromagnetic plant, biochamber, cryogenic plant, recycler,
+  crusher, big mining drill, fusion reactor and generator (plasma temperature by neighbours),
+  heating tower, thruster (at full thrust), agricultural tower (all plots planted), biolab, and
+  their built-in productivity.
 - A blueprint doesn't store what a furnace smelts, the ore under a drill, the oil field yield,
-  the fuel or research bonuses: those are settings at the bottom of the screen.
+  what a recycler recycles, which fluid a pumpjack pumps, what an agricultural tower grows, the
+  fuel or research bonuses: those are settings at the bottom of the screen.
 - Like the mod, everything is at full speed. Labs (science depends on the research), inserters,
-  quality and beacons outside the selection are not counted.
+  asteroid collectors, lightning collectors, research bonuses other than mining productivity
+  and beacons outside the selection are not counted.
 
 The calculation is in `packages/editor/src/core/rates.ts`, the screen in
 `packages/website/src/mobile/ratesUI.ts`.
@@ -190,9 +200,22 @@ The website icons are in `packages/website/public/icons/` and `manifest.webmanif
 
 ## Game data
 
-The Factorio sprites and data are **not included**. They are loaded at runtime from
-`https://fbe.teoxoy.com/data` (the app needs internet the first time each sprite is used). If
-that site goes away, or to be independent of it:
+The Factorio sprites and the base game data are **not included**. They are loaded at runtime from
+`https://fbe.teoxoy.com/data` (2.0, base game; the app needs internet the first time each sprite
+is used).
+
+The **2.1 game values** (Space Age and Quality: items, recipes, machines, qualities, resources) are
+included in `packages/editor/src/data/gamedata.json`. It is made from the prototype definitions
+Wube publishes at [wube/factorio-data](https://github.com/wube/factorio-data), without graphics,
+with the scripts in `scripts/gamedata/` (see its README). It is merged over the base data when the
+editor starts (turn it off with `configure({ expansion: false })`).
+
+Since the Space Age graphics aren't public, the new buildings are drawn as **labelled
+placeholders** (a hatched box of the building's size with its name and direction), and the new
+items get a coloured tile with their initials (`packages/editor/src/common/placeholders.ts`).
+They can be placed, configured and counted in Rates like any other building.
+
+If fbe.teoxoy.com goes away, or to be independent of it:
 
 1. Export the data with the upstream `packages/exporter` (Rust, needs a Factorio account) or
    copy `packages/exporter/data/output` from the upstream repo.
@@ -216,11 +239,13 @@ Check Wube's terms before distributing the data yourself.
 
 ## Where to add things
 
-| What                                       | Where                                                                     |
-| ------------------------------------------ | ------------------------------------------------------------------------- |
-| New buttons in the touch UI                | `packages/website/src/mobile/ui.ts` (`TEMPLATE`, `run()`, `contextFor()`) |
-| New editor commands for buttons            | `packages/editor/src/Editor.ts` (actions section)                         |
-| Gestures                                   | `packages/editor/src/touch/TouchController.ts`                            |
-| Blueprint library                          | `packages/website/src/mobile/library.ts` (data), `libraryUI.ts` (screen)  |
-| Native features (files, share, haptics...) | `packages/website/src/mobile/platform.ts` + a Capacitor plugin            |
-| Colours / layout of the touch UI           | `packages/website/src/mobile/mobile.css`                                  |
+| What                                       | Where                                                                      |
+| ------------------------------------------ | -------------------------------------------------------------------------- |
+| New buttons in the touch UI                | `packages/website/src/mobile/ui.ts` (`TEMPLATE`, `run()`, `contextFor()`)  |
+| New editor commands for buttons            | `packages/editor/src/Editor.ts` (actions section)                          |
+| Gestures                                   | `packages/editor/src/touch/TouchController.ts`                             |
+| Blueprint library                          | `packages/website/src/mobile/library.ts` (data), `libraryUI.ts` (screen)   |
+| Native features (files, share, haptics...) | `packages/website/src/mobile/platform.ts` + a Capacitor plugin             |
+| Colours / layout of the touch UI           | `packages/website/src/mobile/mobile.css`                                   |
+| New Factorio version / game values         | `scripts/gamedata/` (regenerates `packages/editor/src/data/gamedata.json`) |
+| Placeholder drawings                       | `packages/editor/src/common/placeholders.ts`                               |

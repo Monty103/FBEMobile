@@ -4,6 +4,7 @@ import { UIContainer } from '../UI/UIContainer'
 import { BlueprintContainer } from '../containers/BlueprintContainer'
 import { ActionRegistry } from '../actions'
 import { config } from './config'
+import { isPlaceholderFile, placeholderTexture } from './placeholders'
 import type { TouchController } from '../touch/TouchController'
 
 const debug = false
@@ -60,6 +61,8 @@ function getBT(path: string): Promise<Texture> {
 }
 
 function getTexture(path: string, x = 0, y = 0, w = 0, h = 0): Texture {
+    // Graphics that aren't public (Space Age): drawn here
+    if (isPlaceholderFile(path)) return placeholderTexture(path)
     const key = `${config.dataUrl}/${path.replace('.png', '.basis')}`
     const KK = `${key}-${x}-${y}-${w}-${h}`
     let t = textureCache.get(KK)

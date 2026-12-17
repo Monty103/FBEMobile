@@ -238,6 +238,8 @@ export interface IEntity {
     /** recipe name, only present if entity is of type assembling-machine or has fixed_recipe */
     recipe?: string
     recipe_quality?: string
+    /** quality of the entity (Quality mod), left out if normal */
+    quality?: string
     /** inventory size limitation, only present if entity has inventory_size */
     bar?: number
     /**

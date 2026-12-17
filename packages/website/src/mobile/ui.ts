@@ -157,6 +157,14 @@ const TEMPLATE = `
     </div>
 </section>
 
+<section class="m-sheet m-quality-sheet" id="m-quality" hidden role="dialog" aria-labelledby="m-quality-title">
+    <div class="m-sheet-head">
+        <h2 id="m-quality-title">Quality</h2>
+        ${button('data-act="close-sheet"', 'close', 'Close', { showLabel: false })}
+    </div>
+    <div id="m-quality-body"></div>
+</section>
+
 <section class="m-sheet" id="m-settings" hidden role="dialog" aria-label="Settings">
     <div class="m-sheet-head">
         <h2>Settings</h2>
@@ -209,11 +217,17 @@ const TEMPLATE = `
             blueprint library use <i>Import string</i> to paste a string copied here, and
             <i>Export string</i> to copy one to add here with Add string. Export all puts the whole
             library in one book string.</li>
+        <li><b>Quality:</b> select an entity or an area and tap ${icons.quality} Quality to set the
+            quality of the buildings, of their modules and of their recipes. Rates count it.</li>
+        <li><b>Space Age:</b> its buildings are drawn as labelled boxes, since their graphics
+            aren't public.</li>
         <li><b>Import / export:</b> open the menu ${icons.menu}.</li>
     </ul>
     <p class="m-note">Based on the open-source Factorio Blueprint Editor by Teoxoy (MIT license).
         All art assets, spritesheets and other Factorio game data belong to Wube Software Ltd
-        and are not for redistribution. They are loaded from the internet and not included in this app.</p>
+        and are not for redistribution. The graphics are loaded from the internet and not included
+        in this app; the 2.1, Quality and Space Age game values come from the prototype definitions
+        Wube publishes for calculators and references.</p>
 </section>
 `
 
@@ -281,6 +295,53 @@ export function initMobileUI(
     })
 
     const rates = initRatesUI(root, editor, showSheet)
+
+    // ---- Quality of the selection ----
+
+    const qualityBody = $('m-quality-body')
+    const hasQuality = (): boolean => editor.qualities().length > 1
+    const renderQuality = (): void => {
+        const qualities = editor.qualities()
+        const current = editor.selectionQuality()
+        const row = (part: 'entity' | 'modules' | 'recipe', title: string): string => {
+            const value = current[part]
+            if (value === undefined) return ''
+            return (
+                `<h3>${title}${value === '' ? ' <small>(mixed)</small>' : ''}</h3>` +
+                `<div class="m-quality-row" role="radiogroup" aria-label="${title}">` +
+                qualities
+                    .map(q => {
+                        const [r, g, b] = q.color.map(v => Math.round(v * 255))
+                        const on = q.name === value
+                        return (
+                            `<button type="button" role="radio" aria-checked="${on}" class="m-chip${on ? ' m-active' : ''}" ` +
+                            `data-quality-part="${part}" data-quality="${escapeHtml(q.name)}" style="--q: rgb(${r},${g},${b})">` +
+                            `<i class="m-quality-dot"></i>${escapeHtml(q.label)}</button>`
+                        )
+                    })
+                    .join('') +
+                `</div>`
+            )
+        }
+        qualityBody.innerHTML =
+            row('entity', 'Buildings') +
+            row('modules', 'Modules') +
+            row('recipe', 'Recipes') +
+            `<p class="m-note">Recipe quality is the quality of the ingredients. Rates count the quality of machines, modules and beacons, and what quality modules make.</p>`
+    }
+    qualityBody.addEventListener('click', e => {
+        const b = (e.target as HTMLElement).closest<HTMLElement>('[data-quality]')
+        if (!b) return
+        editor.setSelectionQuality(
+            b.dataset.qualityPart as 'entity' | 'modules' | 'recipe',
+            b.dataset.quality
+        )
+        renderQuality()
+    })
+    const openQuality = (): void => {
+        renderQuality()
+        showSheet($('m-quality'))
+    }
 
     const updateBook = (): void => {
         const book = app.getBook()
@@ -539,6 +600,16 @@ export function initMobileUI(
                         label: 'Rate',
                         run: () => rates.open(),
                     },
+                    ...(hasQuality()
+                        ? [
+                              {
+                                  id: 'aqual',
+                                  icon: 'quality' as const,
+                                  label: 'Quality',
+                                  run: openQuality,
+                              },
+                          ]
+                        : []),
                     {
                         id: 'asave',
                         icon: 'blueprint',
@@ -580,6 +651,9 @@ export function initMobileUI(
                     },
                 },
             ]
+            if (hasQuality()) {
+                actions.push({ id: 'qual', icon: 'quality', label: 'Quality', run: openQuality })
+            }
             if (editor.hasCopiedSettings) {
                 actions.push({
                     id: 'pss',

@@ -13,8 +13,11 @@ import FD, {
     getCircuitConnector,
     getEntitySize,
     getFluidBoxes,
+    getPossibleRotations,
     isCraftingMachine,
+    isPlaceholder,
 } from './factorioData'
+import { entityPlaceholderFile, PLACEHOLDER_TILE_PX } from '../common/placeholders'
 import { PositionGrid } from './PositionGrid'
 import { Entity } from './Entity'
 import {
@@ -145,6 +148,23 @@ function getSpriteData(data: IDrawData): readonly ExtendedSpriteData[] {
     }
 
     const entity = FD.entities[data.name]
+    if (isPlaceholder(entity)) {
+        // No public graphics: a labelled box (common/placeholders.ts)
+        const generator = (data: IDrawData): readonly ExtendedSpriteData[] => {
+            const dir = data.dir ?? 0
+            const size = getEntitySize(entity, getPossibleRotations(entity).includes(dir) ? dir : 0)
+            return [
+                {
+                    filename: entityPlaceholderFile(entity.name, dir),
+                    width: size.x * PLACEHOLDER_TILE_PX,
+                    height: size.y * PLACEHOLDER_TILE_PX,
+                    scale: 32 / PLACEHOLDER_TILE_PX,
+                },
+            ]
+        }
+        generatorCache.set(data.name, generator)
+        return generator(data)
+    }
     const generator = (data: IDrawData): readonly ExtendedSpriteData[] => {
         return [
             ...generateGraphics(entity)(data),

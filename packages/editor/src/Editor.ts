@@ -18,7 +18,7 @@ import {
 import EventEmitter from 'eventemitter3'
 import basisTranscoderJS from './basis/transcoder.1.16.4.js?url'
 import basisTranscoderWASM from './basis/transcoder.1.16.4.wasm?url'
-import { loadData } from './core/factorioData'
+import { IExpansionData, loadData, qualityList } from './core/factorioData'
 import G, { Logger } from './common/globals'
 import { Entity } from './core/Entity'
 import { Blueprint, oilOutpostSettings, IOilOutpostSettings } from './core/Blueprint'
@@ -122,12 +122,22 @@ export class Editor {
         const app = new Application()
 
         await Promise.all([
-            fetch(`${config.dataUrl}/data.json`)
-                .then(res => {
+            Promise.all([
+                fetch(`${config.dataUrl}/data.json`).then(res => {
                     if (!res.ok) throw new Error(`Failed to load game data (${res.status})`)
                     return res.text()
-                })
-                .then(modules => loadData(modules)),
+                }),
+                // 2.1 game values, Quality and Space Age (scripts/gamedata), bundled with the app
+                config.expansion
+                    ? import('./data/gamedata.json').then(
+                          m => m.default as unknown as IExpansionData,
+                          err => {
+                              console.error('Space Age data not loaded', err)
+                              return undefined
+                          }
+                      )
+                    : undefined,
+            ]).then(([base, expansion]) => loadData(base, expansion)),
             app.init({
                 canvas,
                 preference: 'webgpu',
@@ -345,6 +355,48 @@ export class Editor {
     public rates(options?: IRateOptions): IRateResult {
         const selected = G.BPC.areaSelection
         return calculateRates(selected.length ? selected : G.bp.entities.valuesArray(), options)
+    }
+
+    /** Qualities of the game data, from normal to the best (only normal without Quality) */
+    public qualities(): { name: string; label: string; color: [number, number, number] }[] {
+        return qualityList().map(q => ({ name: q.name, label: q.localised_name, color: q.color }))
+    }
+
+    /** The entities that quality changes apply to: the area selection, else the selected one */
+    private qualityTargets(): Entity[] {
+        const bpc = G.BPC
+        if (bpc.areaSelection.length) return bpc.areaSelection
+        if (bpc.mode === EditorMode.EDIT && bpc.hoverContainer) return [bpc.hoverContainer.entity]
+        return []
+    }
+
+    /**
+     * Quality of the selected entities, their modules and their recipes: a quality name, ''
+     * if they differ, or undefined if there are none (no modules, no recipes).
+     */
+    public selectionQuality(): { entity?: string; modules?: string; recipe?: string } {
+        const targets = this.qualityTargets()
+        const same = (values: string[]): string | undefined =>
+            values.length === 0 ? undefined : values.every(v => v === values[0]) ? values[0] : ''
+        return {
+            entity: same(targets.map(e => e.quality)),
+            modules: same(targets.flatMap(e => e.moduleQualities.filter(Boolean))),
+            recipe: same(targets.filter(e => e.recipe).map(e => e.recipeQuality)),
+        }
+    }
+
+    /** Sets the quality of the selected entities, of their modules or of their recipes */
+    public setSelectionQuality(part: 'entity' | 'modules' | 'recipe', quality: string): void {
+        const targets = this.qualityTargets()
+        if (!targets.length) return
+        G.bp.history.startTransaction('Change quality')
+        for (const e of targets) {
+            if (part === 'entity') e.quality = quality
+            else if (part === 'modules') e.setModulesQuality(quality)
+            else if (e.recipe) e.recipeQuality = quality
+        }
+        G.bp.history.commitTransaction()
+        this.emitChange()
     }
 
     /** Display name of an item, fluid, recipe or entity */

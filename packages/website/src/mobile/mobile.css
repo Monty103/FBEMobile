@@ -766,6 +766,17 @@ body.m-dialog-open .m-context.m-visible {
     flex-direction: column;
     font-size: 15px;
 }
+.m-quality {
+    display: inline-block;
+    margin-left: 4px;
+    padding: 0 6px;
+    border-radius: 8px;
+    font-size: 11px;
+    line-height: 16px;
+    vertical-align: 1px;
+    color: #111;
+    background: var(--q);
+}
 .m-rates-name small {
     font-size: 12px;
     color: #aaa;
@@ -840,4 +851,28 @@ body.m-dialog-open .m-context.m-visible {
     padding-left: 18px;
     font-size: 12px;
     color: #aaa;
+}
+
+/* ---- Quality ---- */
+.m-quality-sheet h3 {
+    margin: 12px 0 6px;
+    font-size: 14px;
+    font-weight: 600;
+}
+.m-quality-sheet h3 small {
+    color: #aaa;
+    font-weight: 400;
+}
+.m-quality-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.m-quality-dot {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 6px;
+    transform: rotate(45deg);
+    background: var(--q);
 }

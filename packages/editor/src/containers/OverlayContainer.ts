@@ -41,8 +41,8 @@ export class OverlayContainer extends Container {
             (entity.entityData.show_recipe_icon === undefined || entity.entityData.show_recipe_icon)
         ) {
             const spec = entity.entityData.icon_draw_specification
-            const shift = spec.shift || [0, 0]
-            const scale = spec.scale || 1
+            const shift = spec?.shift || [0, 0]
+            const scale = spec?.scale || 1
             const recipeInfo = new Container()
             createIconWithBackground(recipeInfo, entity.recipe)
             recipeInfo.scale.set(scale)

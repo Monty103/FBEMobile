@@ -4,9 +4,13 @@ import {
     IRateOptions,
     IRateResult,
     IRateSource,
-    ORES,
+    FD,
     chemicalFuels,
+    fluidResources,
     furnaceRecipes,
+    plants,
+    recyclableItems,
+    solidResources,
 } from '@fbe/editor'
 import type { Editor } from '@fbe/editor'
 import { icons } from './icons'
@@ -34,7 +38,11 @@ const UNITS: IUnit[] = [
     { id: 'yellow', label: 'Yellow belts', factor: 1 / 15, suffix: ' belts', belt: true },
     { id: 'red', label: 'Red belts', factor: 1 / 30, suffix: ' belts', belt: true },
     { id: 'blue', label: 'Blue belts', factor: 1 / 45, suffix: ' belts', belt: true },
+    { id: 'turbo', label: 'Turbo belts', factor: 1 / 60, suffix: ' belts', belt: true },
 ]
+/** Turbo belts are Space Age */
+const unitsNow = (): IUnit[] =>
+    UNITS.filter(u => u.id !== 'turbo' || !!FD.entities['turbo-transport-belt'])
 
 const TEMPLATE = `
 <section class="m-sheet m-rates" id="m-rates" hidden role="dialog" aria-labelledby="m-rates-title">
@@ -110,9 +118,20 @@ export function initRatesUI(
         return `${num(perSecond * u.factor)}${u.suffix}`
     }
 
+    /** A small tag with the quality's colour (nothing for normal) */
+    const quality = (name?: string): string => {
+        if (!name || name === 'normal') return ''
+        const q = FD.qualities[name]
+        const [r, g, b] = (q?.color ?? [0.7, 0.7, 0.7]).map(v => Math.round(v * 255))
+        return ` <span class="m-quality" style="--q: rgb(${r},${g},${b})">${escapeHtml(q?.localised_name ?? name)}</span>`
+    }
+
     const machines = (list: IRateSource[]): string =>
         list
-            .map(s => `${s.count} × ${L(s.entity)}`)
+            .map(
+                s =>
+                    `${s.count} × ${L(s.entity)}${s.quality ? ` (${escapeHtml(FD.qualities[s.quality]?.localised_name ?? s.quality)})` : ''}`
+            )
             .slice(0, 2)
             .join(', ') + (list.length > 2 ? ', …' : '')
 
@@ -121,7 +140,7 @@ export function initRatesUI(
             .sort((a, b) => b.rate - a.rate)
             .map(
                 s =>
-                    `<div class="m-rates-source">${icon(s.entity)}<span>${s.count} × ${L(s.entity)}` +
+                    `<div class="m-rates-source">${icon(s.entity)}<span>${s.count} × ${L(s.entity)}${quality(s.quality)}` +
                     `${s.recipe && s.recipe !== f.name ? ` <small>(${L(s.recipe)})</small>` : ''}</span>` +
                     `<b>${sign}${rate(f, s.rate)}</b></div>`
             )
@@ -150,12 +169,12 @@ export function initRatesUI(
                 if (per > 0) detail += ` · <b>${num(-net / per)} more ${L(main.entity)}</b>`
             }
         }
-        const key = `${section}:${f.name}`
+        const key = `${section}:${f.name}@${f.quality ?? 'normal'}`
         const expanded = open.has(key)
         return (
             `<div class="m-rates-row${expanded ? ' m-open' : ''}" data-row="${escapeHtml(key)}">` +
             `<button type="button" class="m-rates-main">${icon(f.name)}` +
-            `<span class="m-rates-name">${L(f.name)}<small>${detail}</small></span>` +
+            `<span class="m-rates-name"><span>${L(f.name)}${quality(f.quality)}</span><small>${detail}</small></span>` +
             `<span class="m-rates-value${cls}">${value}</span></button>` +
             (expanded
                 ? `<div class="m-rates-sources">` +
@@ -187,10 +206,13 @@ export function initRatesUI(
         const r = result
         const scope = editor.getState().areaSelectionCount > 0 ? 'Selection' : 'Whole blueprint'
 
-        unitsEl.innerHTML = UNITS.map(
-            u =>
-                `<button type="button" role="radio" aria-checked="${u === unit}" class="m-chip${u === unit ? ' m-active' : ''}" data-unit="${u.id}">${u.label}</button>`
-        ).join('')
+        if (!unitsNow().includes(unit)) unit = UNITS[1]
+        unitsEl.innerHTML = unitsNow()
+            .map(
+                u =>
+                    `<button type="button" role="radio" aria-checked="${u === unit}" class="m-chip${u === unit ? ' m-active' : ''}" data-unit="${u.id}">${u.label}</button>`
+            )
+            .join('')
 
         const byRate = (a: IRateFlow, b: IRateFlow): number =>
             Math.max(b.produced, b.consumed) - Math.max(a.produced, a.consumed)
@@ -206,20 +228,25 @@ export function initRatesUI(
         const opts: string[] = []
         if (r.uses.furnaceRecipe)
             opts.push(select('furnaceRecipe', 'Furnaces make', furnaceRecipes()))
-        if (r.uses.ore) opts.push(select('ore', 'Drills mine', Object.keys(ORES)))
-        if (r.uses.oilYield) opts.push(number('oilYield', 'Oil field yield', '%'))
+        if (r.uses.recycleItem)
+            opts.push(select('recycleItem', 'Recyclers recycle', recyclableItems()))
+        if (r.uses.ore) opts.push(select('ore', 'Drills mine', solidResources()))
+        if (r.uses.fluidResource && fluidResources().length > 1)
+            opts.push(select('fluidResource', 'Pumpjacks pump', fluidResources()))
+        if (r.uses.oilYield) opts.push(number('oilYield', 'Field yield', '%'))
+        if (r.uses.plant && plants().length) opts.push(select('plant', 'Towers grow', plants()))
         if (r.uses.ore || r.uses.oilYield)
             opts.push(number('miningProductivity', 'Mining productivity research', '%'))
         if (r.uses.fuel) opts.push(select('fuel', 'Burner fuel', chemicalFuels()))
 
         const power = (
             title: string,
-            list: { entity: string; count: number; watts: number }[]
+            list: { entity: string; quality?: string; count: number; watts: number }[]
         ): string =>
             list
                 .map(
                     p =>
-                        `<div class="m-rates-source">${icon(p.entity)}<span>${p.count} × ${L(p.entity)}</span><b>${watts(p.watts)}</b></div>`
+                        `<div class="m-rates-source">${icon(p.entity)}<span>${p.count} × ${L(p.entity)}${quality(p.quality)}</span><b>${watts(p.watts)}</b></div>`
                 )
                 .join('')
                 .replace(/^/, list.length ? `<h4>${title}</h4>` : '')
@@ -255,7 +282,7 @@ export function initRatesUI(
         const target = e.target as HTMLElement
         const u = target.closest<HTMLElement>('[data-unit]')
         if (u) {
-            unit = UNITS.find(x => x.id === u.dataset.unit) ?? unit
+            unit = unitsNow().find(x => x.id === u.dataset.unit) ?? unit
             localStorage.setItem(UNIT_KEY, unit.id)
             render()
             return

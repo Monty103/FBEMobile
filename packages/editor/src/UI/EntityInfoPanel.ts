@@ -1,5 +1,6 @@
-import { Container, Rectangle, Text } from 'pixi.js'
-import FD, { getModule } from '../core/factorioData'
+import { Container, Text } from 'pixi.js'
+import FD from '../core/factorioData'
+import { craftingInfo } from '../core/rates'
 import G from '../common/globals'
 import util from '../common/util'
 import { Entity } from '../core/Entity'
@@ -25,7 +26,7 @@ function template(strings: TemplateStringsArray, ...keys: (number | string)[]) {
 
 const entityInfoTemplate = template`
 Crafting speed: ${'craftingSpeed'} ${'speedMultiplier'}
-Power consumption: ${'energyUsage'} kW ${'energyMultiplier'}`
+Power consumption: ${'energyUsage'} kW ${'energyMultiplier'}${'productivity'}`
 
 const SIZE_OF_ITEM_ON_BELT = 0.25
 
@@ -107,59 +108,17 @@ export class EntityInfoPanel extends Panel {
         nextY = this.m_EntityName.position.y + this.m_EntityName.height + 10
 
         if (entity.entityData.type === 'assembling-machine') {
-            // Details for assembling machines with or without recipe
-            let productivity = 0
-            let consumption = 0
-            // let pollution = 0
-            let speed = 0
-
-            for (const module of entity.modules) {
-                if (!module) continue
-
-                const moduleData = getModule(module)
-                if (moduleData.effect.productivity) {
-                    productivity += moduleData.effect.productivity
-                }
-                if (moduleData.effect.consumption) {
-                    consumption += moduleData.effect.consumption
-                }
-                // if (moduleData.effect.pollution) {
-                //     pollution += moduleData.effect.pollution
-                // }
-                if (moduleData.effect.speed) {
-                    speed += moduleData.effect.speed
-                }
-            }
-
-            for (const beacon of this.findNearbyBeacons(entity)) {
-                for (const module of beacon.modules) {
-                    if (!module) continue
-
-                    const moduleData = getModule(module)
-                    if (moduleData.effect.productivity) {
-                        productivity +=
-                            moduleData.effect.productivity *
-                            beacon.entityData.distribution_effectivity
-                    }
-                    if (moduleData.effect.consumption) {
-                        consumption +=
-                            moduleData.effect.consumption *
-                            beacon.entityData.distribution_effectivity
-                    }
-                    // if (moduleData.effect.pollution) {
-                    //     pollution += moduleData.effect.pollution * beacon.entityData.distribution_effectivity
-                    // }
-                    if (moduleData.effect.speed) {
-                        speed +=
-                            moduleData.effect.speed * beacon.entityData.distribution_effectivity
-                    }
-                }
-            }
-
-            consumption = consumption < -0.8 ? -0.8 : consumption
-            const newCraftingSpeed = entity.entityData.crafting_speed * (1 + speed)
-            const newEnergyUsage =
-                parseInt(entity.entityData.energy_usage.slice(0, -2)) * (1 + consumption)
+            // Details for assembling machines with or without recipe (as Rates counts them:
+            // quality, modules, beacons with their falloff, built-in effects and the game's limits)
+            const info = craftingInfo(
+                entity,
+                entity.Blueprint.entities.filter((e: Entity) => e.type === 'beacon')
+            )
+            const productivity = info.effects.productivity
+            const consumption = info.effects.consumption
+            const speed = info.effects.speed
+            const newCraftingSpeed = info.speed
+            const newEnergyUsage = info.watts / 1000
 
             const fmt = (n: number): string =>
                 `(${Math.sign(n) === 1 ? '+' : '-'}${roundToTwo(Math.abs(n) * 100)}%)`
@@ -170,6 +129,9 @@ export class EntityInfoPanel extends Panel {
                 speedMultiplier: speed ? fmt(speed) : '',
                 energyUsage: roundToTwo(newEnergyUsage),
                 energyMultiplier: consumption ? fmt(consumption) : '',
+                productivity: productivity
+                    ? `\nProductivity: +${roundToTwo(productivity * 100)}%`
+                    : '',
             })
 
             this.m_entityInfo.position.set(10, nextY)
@@ -280,26 +242,5 @@ export class EntityInfoPanel extends Panel {
         const scale = fitScale(this.width, this.height, area.width * 0.55, area.height * 0.5)
         this.scale.set(scale)
         this.position.set(Math.round(area.x + area.width - this.width * scale + 1), area.y)
-    }
-
-    private findNearbyBeacons(entity: Entity): Entity[] {
-        const entityRect = new Rectangle(entity.position.x, entity.position.y)
-        entityRect.pad(entity.size.x / 2, entity.size.y / 2)
-
-        return entity.Blueprint.entities.filter((beacon: Entity): boolean => {
-            if (beacon.type !== 'beacon') {
-                return false
-            }
-
-            const beaconAura = new Rectangle(beacon.position.x, beacon.position.y, 1, 1)
-            beaconAura.pad(FD.entities.beacon.supply_area_distance + 1)
-
-            return (
-                beaconAura.contains(entityRect.left, entityRect.top) ||
-                beaconAura.contains(entityRect.right, entityRect.top) ||
-                beaconAura.contains(entityRect.left, entityRect.bottom) ||
-                beaconAura.contains(entityRect.right, entityRect.bottom)
-            )
-        })
     }
 }
