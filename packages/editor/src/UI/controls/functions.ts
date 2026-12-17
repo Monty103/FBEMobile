@@ -10,6 +10,7 @@ import {
 import FD, { Color, ColorWithAlpha, getColor } from '../../core/factorioData'
 import { styles } from '../style'
 import G from '../../common/globals'
+import { iconFields } from '../../common/placeholders'
 import { IngredientPrototype, IconData, ProductPrototype, ItemPrototype } from 'factorio:prototype'
 
 /**
@@ -210,13 +211,15 @@ function CreateIcon(
         }
     }
 
-    const item =
+    // (an icon without public graphics may have a simpler one to show instead, see placeholders)
+    const item = iconFields(
         FD.items[itemName] ||
-        FD.fluids[itemName] ||
-        FD.recipes[itemName] ||
-        FD.signals[itemName] ||
-        // inventory group icon is not present in FD.items
-        FD.inventoryLayout.find(g => g.name === itemName)
+            FD.fluids[itemName] ||
+            FD.recipes[itemName] ||
+            FD.signals[itemName] ||
+            // inventory group icon is not present in FD.items
+            FD.inventoryLayout.find(g => g.name === itemName)
+    )
 
     if (item.icons) {
         return generateIcons(item.icons)

@@ -62,7 +62,7 @@ function getBT(path: string): Promise<Texture> {
 
 function getTexture(path: string, x = 0, y = 0, w = 0, h = 0): Texture {
     // Graphics that aren't public (Space Age): drawn here
-    if (isPlaceholderFile(path)) return placeholderTexture(path)
+    if (isPlaceholderFile(path)) return placeholderTexture(path, w || 64)
     const key = `${config.dataUrl}/${path.replace('.png', '.basis')}`
     const KK = `${key}-${x}-${y}-${w}-${h}`
     let t = textureCache.get(KK)

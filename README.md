@@ -215,6 +215,11 @@ placeholders** (a hatched box of the building's size with its name and direction
 items get a coloured tile with their initials (`packages/editor/src/common/placeholders.ts`).
 They can be placed, configured and counted in Rates like any other building.
 
+**Adding icon images**: put a PNG named like the game's icon file (e.g. `bioflux.png`) in
+`packages/editor/src/data/icons/` and it replaces the placeholder (buildings show their icon in
+their box). `scripts/gamedata/missing-icons.md` lists the files still missing and what uses them.
+These are Wube's graphics: check their terms before publishing them in the repository or an app.
+
 If fbe.teoxoy.com goes away, or to be independent of it:
 
 1. Export the data with the upstream `packages/exporter` (Rust, needs a Factorio account) or

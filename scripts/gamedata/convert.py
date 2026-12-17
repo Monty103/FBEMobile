@@ -9,15 +9,21 @@ the game data the editor merges over its base game data (data.json from fbe.teox
   categories, modules, energy...) are updated to 2.1.
 - Space Age buildings are added without graphics (Wube doesn't publish them): the editor draws
   them as labelled placeholders ("fbe_placeholder": true).
-- Icons that fbe.teoxoy.com doesn't have become "__fbe__/placeholder/<name>.png", which the
-  editor draws itself.
+- Icon files that fbe.teoxoy.com doesn't have become "__fbe__/icon/<file name>.png". The editor
+  uses packages/editor/src/data/icons/<file name>.png for them if it is there, else it draws a
+  placeholder. Layered icons with such files get "fbe_icon_fallback", a simpler icon the editor
+  uses while a layer's image is missing. The files still missing are listed in missing-icons.md.
 - Qualities are added ("qualities").
 """
 import json
+import os
 import re
 import sys
 
-PLACEHOLDER_ICON = '__fbe__/placeholder/{}.png'
+ICON = '__fbe__/icon/{}'
+HERE = os.path.dirname(os.path.abspath(__file__))
+ICON_DIR = os.path.join(HERE, '..', '..', 'packages', 'editor', 'src', 'data', 'icons')
+MISSING_LIST = os.path.join(HERE, 'missing-icons.md')
 
 # Space Age buildings that can be in a blueprint. Vehicles, robots, plants and the platform hub
 # can't; elevated rails are drawn by the editor from its own dummy entities.
@@ -150,8 +156,13 @@ def main(raw_path, fbe_path, out_path):
                         if any('stack_size' in p for p in v.values()) and t != 'space-platform-starter-pack')
     all_items = {n: p for t in item_types for n, p in raw[t].items()}
 
+    def file_of(f):
+        """A game icon file, or the editor's name for it if fbe.teoxoy.com doesn't have it"""
+        return f if f in available else ICON.format(f.rsplit('/', 1)[-1])
+
     def icon_of(p, fallback):
-        """Icon fields of a prototype: its own if the files exist, else the base game's, else a placeholder"""
+        """Icon fields of a prototype: its own if fbe.teoxoy.com has the files, else the base
+        game's, else its own with the missing files renamed (see file_of)"""
         if p.get('icons'):
             files = [i.get('icon') for i in p['icons']]
             if all(f in available for f in files):
@@ -163,7 +174,24 @@ def main(raw_path, fbe_path, out_path):
             return out
         if fallback and (fallback.get('icon') or fallback.get('icons')):
             return {k: fallback[k] for k in ('icon', 'icons', 'icon_size') if k in fallback}
-        return {'icon': PLACEHOLDER_ICON.format(p['name']), 'icon_size': 64}
+        if p.get('icons'):
+            return {'icons': [{**{k: v for k, v in i.items() if k != 'floating'}, 'icon': file_of(i['icon'])}
+                              for i in p['icons']]}
+        if p.get('icon'):
+            return {'icon': file_of(p['icon']), 'icon_size': p.get('icon_size', 64)}
+        return {'icon': ICON.format(p['name'] + '.png'), 'icon_size': 64}
+
+    def icon_fields(p):
+        return {k: p[k] for k in ('icon', 'icons', 'icon_size') if k in p}
+
+    def needs_files(icon):
+        return any(f.startswith('__fbe__/') for f in file_names(icon, set()))
+
+    def with_fallback(icon, fallback):
+        """Layered icons with missing files: a simpler icon for while they are missing"""
+        if icon.get('icons') and len(icon['icons']) > 1 and needs_files(icon) and fallback:
+            return {**icon, 'fbe_icon_fallback': fallback}
+        return icon
 
     def with_icon(p, old):
         out = strip({k: v for k, v in p.items() if k not in ('icon', 'icons', 'icon_size', 'pictures',
@@ -263,21 +291,20 @@ def main(raw_path, fbe_path, out_path):
         r.pop('category', None)
         old = fbe['recipes'].get(name)
         recycled = items.get(name[:-len('-recycling')]) if name.endswith('-recycling') else None
-        if recycled and icon_of(p, old).get('icon', '').startswith('__fbe__/'):
-            # The recycling icon is the item's icon on a recycling symbol: use the item's
-            r.update({k: recycled[k] for k in ('icon', 'icons', 'icon_size') if k in recycled})
+        mp = main_product(p)
+        prod = items.get(mp) or fluids.get(mp)
+        own = icon_of(p, old) if p.get('icon') or p.get('icons') else None
+        if recycled:
+            # The recycling icon is the item's icon on a recycling symbol (until we have the
+            # symbol's images, just the item's)
+            r.update(with_fallback(own, icon_fields(recycled)) if own else icon_fields(recycled))
+        elif own and needs_files(own) and prod and not needs_files(icon_fields(prod)):
+            # (e.g. casting recipes: the product with the molten metal on top. The product's
+            # icon until there are images of the missing layers)
+            r.update({**own, 'fbe_icon_fallback': icon_fields(prod)})
         else:
-            own = icon_of(p, old) if p.get('icon') or p.get('icons') else None
-            mp = main_product(p)
-            prod = items.get(mp) or fluids.get(mp)
-            prod_icon = {k: prod[k] for k in ('icon', 'icons', 'icon_size') if k in prod} if prod else None
-            if own and not own.get('icon', '').startswith('__fbe__/'):
-                r.update(own)
-            elif prod_icon and not prod_icon.get('icon', '').startswith('__fbe__/'):
-                # (e.g. casting recipes, whose icons have the molten metal on top of the product)
-                r.update(prod_icon)
-            else:
-                r.update(own or prod_icon or icon_of(p, old))
+            r.update(with_fallback(own, None) if own else
+                     icon_fields(prod) if prod else icon_of(p, old))
         if old and old.get('localised_name'):
             r['localised_name'] = old['localised_name']
         else:
@@ -360,12 +387,16 @@ def main(raw_path, fbe_path, out_path):
     # The editor's creative group (infinity chests, etc.: hidden in the game)
     layout += [g for g in fbe['inventoryLayout'] if g['name'] == 'creative']
 
-    def collect_placeholders(v):
-        for f in file_names(v, set()):
-            if f.startswith('__fbe__/placeholder/'):
-                placeholder_icons.add(f)
-    for part in (items, fluids, recipes, signals, entities, qualities, layout):
-        collect_placeholders(part)
+    # Icon files fbe.teoxoy.com doesn't have, and what uses them (and if those have a fallback)
+    used_by = {}
+    for kind, part in (('item', items), ('fluid', fluids), ('recipe', recipes), ('signal', signals),
+                       ('entity', entities), ('quality', qualities), ('item group', {g['name']: g for g in layout})):
+        for n, x in part.items():
+            for f in file_names({k: x.get(k) for k in ('icon', 'icons')}, set()):
+                if f.startswith('__fbe__/'):
+                    used_by.setdefault(f, set()).add((kind, n, 'fbe_icon_fallback' in x))
+    placeholder_icons.update(used_by)
+    write_missing_list(used_by)
 
     out = {
         'version': src['version'],
@@ -387,6 +418,51 @@ def main(raw_path, fbe_path, out_path):
     print(f"items {len(items)}, fluids {len(fluids)}, recipes {len(recipes)}, "
           f"entities {len(entities)} ({sum(1 for e in entities.values() if e.get('fbe_placeholder'))} new), "
           f"qualities {len(qualities)}, placeholder icons {len(placeholder_icons)}", file=sys.stderr)
+
+
+def write_missing_list(used_by):
+    """missing-icons.md: the icon images that packages/editor/src/data/icons doesn't have yet"""
+    have = set(os.listdir(ICON_DIR)) if os.path.isdir(ICON_DIR) else set()
+    names = {f.rsplit('/', 1)[-1]: v for f, v in used_by.items()}
+    missing = {f: v for f, v in names.items() if f not in have}
+    # Files only used by layered icons that have a simpler icon meanwhile
+    optional = {f for f, v in missing.items() if all(fb for _, _, fb in v)}
+
+    def table(files):
+        rows = ['| File | Used by |', '| ---- | ------- |']
+        for f in sorted(files):
+            users = sorted((k, n) for k, n, _ in missing[f])
+            shown = ', '.join(f'{n} ({k})' for k, n in users[:3])
+            if len(users) > 3:
+                shown += f' and {len(users) - 3} more'
+            rows.append(f'| `{f}` | {shown} |')
+        return rows
+
+    lines = [
+        '# Icons that are still placeholders',
+        '',
+        'Generated by `convert.py`. fbe.teoxoy.com only has the base game\'s graphics, so the icons',
+        'of Space Age, Quality and Elevated rails are drawn as placeholders. Put a PNG with exactly',
+        'the file name below in `packages/editor/src/data/icons/` and the editor uses it (nothing',
+        'else to do; run `convert.py` again to update this list). Square, 64×64 or larger; a game',
+        'icon file with its smaller copies on the right (e.g. 120×64) works too.',
+        '',
+        f'{len(have & set(names))} added, {len(missing) - len(optional)} needed, {len(optional)} optional.',
+        '',
+        '## Needed',
+        '',
+        'These show as a placeholder (coloured tile with initials) until the image is added.',
+        '',
+        *table(set(missing) - optional),
+        '',
+        '## Optional',
+        '',
+        'Layers of icons that already show something real meanwhile: recycling recipes show the',
+        'recycled item, casting and similar recipes show their product.',
+        '',
+        *table(optional),
+    ]
+    open(MISSING_LIST, 'w').write('\n'.join(lines) + '\n')
 
 
 def resources(raw):

@@ -31,8 +31,13 @@ only, not needed).
 - **New buildings** (listed in `NEW_ENTITIES`) are added without graphics and marked
   `"fbe_placeholder": true`; the editor draws them as labelled boxes.
 - **Icons**: a prototype's own icon if fbe.teoxoy.com has the file, else the base game's icon of
-  the same name, else (for recipes) the main product's, else `__fbe__/placeholder/<name>.png`,
-  which the editor draws (`packages/editor/src/common/placeholders.ts`).
+  the same name, else its own icon with the missing files renamed to `__fbe__/icon/<file>.png`.
+  The editor uses `packages/editor/src/data/icons/<file>.png` for those if it is there, else it
+  draws a placeholder (`packages/editor/src/common/placeholders.ts`). Layered icons with missing
+  files get `fbe_icon_fallback` (the recycled item, or the recipe's product) for meanwhile.
+- **`missing-icons.md`**: the icon images that `packages/editor/src/data/icons/` doesn't have
+  yet, and what uses each. Adding an image needs no other step; run `convert.py` again to update
+  the list.
 - **Names**: the base game's English names, else made from the internal name (factorio-data has
   no locale files).
 - Also writes `qualities`, `resources` (mining time, results, required fluid) and `plants`

@@ -7,9 +7,83 @@ import FD, { getEntitySize, getPossibleRotations } from '../core/factorioData'
  * direction, icons are tiles with the initials of the name.
  *
  * Their file names are made up and start with `__fbe__/`:
- * - `__fbe__/placeholder/<name>.png`: an icon (set by scripts/gamedata/convert.py)
- * - `__fbe__/entity/<name>/<direction>.png`: a building (see spriteDataBuilder)
+ * - `__fbe__/icon/<file>.png`: a game icon file that fbe.teoxoy.com doesn't have (set by
+ *   scripts/gamedata/convert.py). If `src/data/icons/<file>.png` exists, it is used.
+ * - `__fbe__/entity/<name>/<direction>.png`: a building (see spriteDataBuilder). It shows the
+ *   building's icon if there is an image of it.
  */
+
+/** Images of icons added to src/data/icons (by file name) */
+const ICON_IMAGES = new Map(
+    Object.entries(
+        import.meta.glob<string>('../data/icons/*.png', {
+            eager: true,
+            query: '?url',
+            import: 'default',
+        })
+    ).map(([path, url]) => [path.slice(path.lastIndexOf('/') + 1), url])
+)
+const ICON_PREFIX = '__fbe__/icon/'
+
+/** The URL of the image of an icon file, if there is one in src/data/icons */
+function iconImageURL(path: string): string | undefined {
+    return path.startsWith(ICON_PREFIX)
+        ? ICON_IMAGES.get(path.slice(ICON_PREFIX.length))
+        : undefined
+}
+
+/** Whether an icon file can be shown as it is (a game file, or one with an image) */
+function hasImage(path: string | undefined): boolean {
+    return !path || !path.startsWith(ICON_PREFIX) || ICON_IMAGES.has(path.slice(ICON_PREFIX.length))
+}
+
+interface IIconFields {
+    icon?: string
+    icon_size?: number
+    icons?: readonly { icon: string }[]
+    fbe_icon_fallback?: IIconFields
+}
+
+/**
+ * The icon fields to draw: a prototype's own, or its simpler `fbe_icon_fallback` (see
+ * convert.py) while an image of one of its files is missing
+ */
+export function iconFields<T extends IIconFields>(p: T): T {
+    const own = [p.icon, ...(p.icons ?? []).map(i => i.icon)]
+    if (p.fbe_icon_fallback && !own.every(hasImage)) {
+        const fb = p.fbe_icon_fallback
+        return { ...p, icon: fb.icon, icons: fb.icons, icon_size: fb.icon_size }
+    }
+    return p
+}
+
+const imageCache = new Map<string, Promise<HTMLImageElement>>()
+function loadImage(url: string): Promise<HTMLImageElement> {
+    let p = imageCache.get(url)
+    if (!p) {
+        p = new Promise((resolve, reject) => {
+            const img = new Image()
+            img.onload = () => resolve(img)
+            img.onerror = reject
+            img.src = url
+        })
+        imageCache.set(url, p)
+    }
+    return p
+}
+
+/** Draws an icon image into a square: game icon files have smaller copies on the right */
+function drawImage(
+    ctx: CanvasRenderingContext2D,
+    img: HTMLImageElement,
+    x: number,
+    y: number,
+    size: number
+): void {
+    const side = Math.min(img.width, img.height)
+    ctx.imageSmoothingQuality = 'high'
+    ctx.drawImage(img, 0, 0, side, side, x, y, size, size)
+}
 
 export const PLACEHOLDER_PREFIX = '__fbe__/'
 /** Pixels per tile of building placeholders (drawn at scale 0.5, like the game's HR sprites) */
@@ -97,7 +171,7 @@ function wrap(ctx: CanvasRenderingContext2D, text: string, width: number): strin
 function drawIcon(name: string): HTMLCanvasElement {
     const S = 64
     const [c, ctx] = canvas(S, S)
-    const q = FD.qualities[name]
+    const q = FD.qualities[name] ?? FD.qualities[name.replace(/^quality-/, '')]
     if (q) {
         // Qualities: a diamond in their colour
         const [r, g, b] = q.color.map(v => Math.round(v * 255))
@@ -131,14 +205,21 @@ function drawIcon(name: string): HTMLCanvasElement {
     return c
 }
 
-function drawEntity(name: string, direction: number): HTMLCanvasElement {
+function drawEntity(
+    name: string,
+    direction: number,
+    icon?: HTMLImageElement,
+    c?: HTMLCanvasElement
+): HTMLCanvasElement {
     const e = FD.entities[name]
     const rotations = getPossibleRotations(e)
     const size = getEntitySize(e, rotations.includes(direction) ? direction : 0)
     const T = PLACEHOLDER_TILE_PX
     const W = size.x * T
     const H = size.y * T
-    const [c, ctx] = canvas(W, H)
+    if (!c) c = canvas(W, H)[0]
+    const ctx = c.getContext('2d')
+    ctx.clearRect(0, 0, W, H)
     const h = hue(name)
     const pad = 4
 
@@ -179,8 +260,32 @@ function drawEntity(name: string, direction: number): HTMLCanvasElement {
         ctx.restore()
     }
 
-    // Name: the whole name if it fits, else the initials
+    // The building's icon, with the name under it if there is room
     const label = labelOf(name)
+    if (icon) {
+        const small = Math.min(W, H)
+        const roomForName = H >= 3 * T && W >= 3 * T
+        const s = Math.round(small * (roomForName ? 0.5 : 0.62))
+        const y = roomForName ? H / 2 - s * 0.62 : (H - s) / 2
+        drawImage(ctx, icon, (W - s) / 2, y, s)
+        if (roomForName) {
+            ctx.fillStyle = '#fff'
+            ctx.textAlign = 'center'
+            ctx.textBaseline = 'middle'
+            ctx.shadowColor = 'rgba(0,0,0,0.8)'
+            ctx.shadowBlur = 4
+            let font = Math.min(26, Math.round(small / 7))
+            ctx.font = `bold ${font}px sans-serif`
+            while (ctx.measureText(label).width > W - 28 && font > 12) {
+                font -= 2
+                ctx.font = `bold ${font}px sans-serif`
+            }
+            ctx.fillText(label, W / 2, y + s + font * 0.9, W - 28)
+        }
+        return c
+    }
+
+    // Name: the whole name if it fits, else the initials
     ctx.fillStyle = '#fff'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
@@ -212,19 +317,60 @@ function drawEntity(name: string, direction: number): HTMLCanvasElement {
 
 const cache = new Map<string, Texture>()
 
-/** The texture of a placeholder file name (see the top of this file) */
-export function placeholderTexture(path: string): Texture {
-    let t = cache.get(path)
-    if (t) return t
+/** The image of a building's icon (its item's), if there is one in src/data/icons */
+function entityIconURL(name: string): string | undefined {
+    const item =
+        FD.items[name] ??
+        Object.values(FD.items).find(i => (i as { place_result?: string }).place_result === name)
+    if (!item) return undefined
+    const f = iconFields(item as IIconFields)
+    const file = f.icon ?? (f.icons?.length === 1 ? f.icons[0].icon : undefined)
+    return file && iconImageURL(file)
+}
+
+/** Shows `draw`'s picture once the image at `url` has loaded */
+function later(t: Texture, url: string, draw: (img: HTMLImageElement) => void): void {
+    t.dynamic = true
+    loadImage(url).then(
+        img => {
+            draw(img)
+            t.source.update()
+            t.dynamic = false
+        },
+        err => {
+            console.error(err)
+            t.dynamic = false
+        }
+    )
+}
+
+/** The texture of a placeholder file name (see the top of this file), `size` px wide */
+export function placeholderTexture(path: string, size = 64): Texture {
     const rest = path.slice(PLACEHOLDER_PREFIX.length).replace(/\.png$/, '')
-    let c: HTMLCanvasElement
-    if (rest.startsWith('entity/')) {
+    const isEntity = rest.startsWith('entity/')
+    const key = isEntity ? path : `${path}@${size}`
+    let t = cache.get(key)
+    if (t) return t
+    if (isEntity) {
         const [, name, dir] = rest.split('/')
-        c = FD.entities[name] ? drawEntity(name, Number(dir) || 0) : drawIcon(name)
+        if (!FD.entities[name]) {
+            t = Texture.from(drawIcon(name))
+        } else {
+            const c = drawEntity(name, Number(dir) || 0)
+            t = Texture.from(c)
+            const url = entityIconURL(name)
+            if (url) later(t, url, img => drawEntity(name, Number(dir) || 0, img, c))
+        }
     } else {
-        c = drawIcon(rest.slice(rest.indexOf('/') + 1))
+        const url = iconImageURL(path)
+        if (url) {
+            const [c, ctx] = canvas(size, size)
+            t = Texture.from(c)
+            later(t, url, img => drawImage(ctx, img, 0, 0, size))
+        } else {
+            t = Texture.from(drawIcon(rest.slice(rest.indexOf('/') + 1)))
+        }
     }
-    t = Texture.from(c)
-    cache.set(path, t)
+    cache.set(key, t)
     return t
 }
