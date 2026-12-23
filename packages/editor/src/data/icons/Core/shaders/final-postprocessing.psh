@@ -1,0 +1,88 @@
+cbuffer fsConstants : register(b0)
+{
+    row_major float4x4 _129_colorMatrix : packoffset(c0);
+    float _129_brightness : packoffset(c4);
+    float _129_contrast : packoffset(c4.y);
+    float _129_saturation : packoffset(c4.z);
+    float _129_factor : packoffset(c4.w);
+    float _129_summand : packoffset(c5);
+};
+
+Texture2D<float4> source : register(t0);
+SamplerState _source_sampler : register(s0);
+
+static float2 vUV;
+static float4 fragColor;
+
+struct SPIRV_Cross_Input
+{
+    float2 vUV : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 fragColor : SV_Target0;
+};
+
+float3x3 saturationMatrix(float saturation)
+{
+    float oneMinusSat = 1.0f - saturation;
+    float3 red = (0.308600008487701416015625f * oneMinusSat).xxx;
+    red.x += saturation;
+    float3 green = (0.609399974346160888671875f * oneMinusSat).xxx;
+    green.y += saturation;
+    float3 blue = (0.08200000226497650146484375f * oneMinusSat).xxx;
+    blue.z += saturation;
+    return float3x3(float3(red), float3(green), float3(blue));
+}
+
+void brightnessAdjust(inout float4 color, float b)
+{
+    float4 _84 = color;
+    float3 _90 = pow(max(0.0f.xxx, _84.xyz), (1.0f - b).xxx);
+    color.x = _90.x;
+    color.y = _90.y;
+    color.z = _90.z;
+}
+
+void contrastAdjust(inout float4 color, float c)
+{
+    float t = 0.5f - (c * 0.5f);
+    float4 _102 = color;
+    float3 _108 = (_102.xyz * c) + t.xxx;
+    color.x = _108.x;
+    color.y = _108.y;
+    color.z = _108.z;
+}
+
+void frag_main()
+{
+    float4 color = source.Sample(_source_sampler, vUV);
+    if (_129_saturation != 1.0f)
+    {
+        float param = _129_saturation;
+        float4 _143 = color;
+        float3 _145 = mul(_143.xyz, saturationMatrix(param));
+        color.x = _145.x;
+        color.y = _145.y;
+        color.z = _145.z;
+    }
+    float4 param_1 = color;
+    float param_2 = _129_brightness;
+    brightnessAdjust(param_1, param_2);
+    color = param_1;
+    float4 param_3 = color;
+    float param_4 = _129_contrast;
+    contrastAdjust(param_3, param_4);
+    color = param_3;
+    fragColor = color;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    vUV = stage_input.vUV;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.fragColor = fragColor;
+    return stage_output;
+}

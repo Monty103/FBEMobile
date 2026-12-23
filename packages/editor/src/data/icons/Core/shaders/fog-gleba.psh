@@ -1,0 +1,182 @@
+cbuffer FogEffectUniforms : register(b0)
+{
+    float2 _47_renderResolution : packoffset(c0);
+    float2 _47_unused_TexSize : packoffset(c0.z);
+    float2 _47_pixelShift : packoffset(c1);
+    float2 _47_mapPosition : packoffset(c1.z);
+    float _47_zoom : packoffset(c2);
+    uint _47_debugOption : packoffset(c2.y);
+    float2 _47_cloudsOffset : packoffset(c2.z);
+    float4 _47_color1 : packoffset(c3);
+    float4 _47_color2 : packoffset(c4);
+    float _47_animationSpeed : packoffset(c5);
+    float _47_animationScale : packoffset(c5.y);
+    float _47_sunLightIntensity : packoffset(c5.z);
+    float _47_renderScale : packoffset(c5.w);
+    uint _47_uTick : packoffset(c6);
+    float _47_tickFactor : packoffset(c6.y);
+    float2 _47_scaledTime : packoffset(c6.z);
+    float _47_timeBasedRandomValue : packoffset(c7);
+    float _47_fracScaledTime : packoffset(c7.y);
+    float2 _47_sinCosTimeHalf : packoffset(c7.z);
+};
+
+Texture2D<float4> noiseTexture : register(t0);
+SamplerState _noiseTexture_sampler : register(s0);
+Texture2D<float4> detailTexture : register(t1);
+SamplerState _detailTexture_sampler : register(s1);
+Texture2D<float4> lightmap : register(t2);
+SamplerState _lightmap_sampler : register(s2);
+Texture2D<float4> fogMask : register(t3);
+SamplerState _fogMask_sampler : register(s3);
+
+static float4 gl_FragCoord;
+static float4 vCornerIntensities;
+static float2 vCellUV;
+static float4 fragColor;
+static float3 vColor;
+static float4x4 vCubicCoeffs;
+
+struct SPIRV_Cross_Input
+{
+    float2 vCellUV : TEXCOORD0;
+    nointerpolation float3 vColor : TEXCOORD1;
+    nointerpolation float4 vCornerIntensities : TEXCOORD2;
+    nointerpolation float4x4 vCubicCoeffs : TEXCOORD3;
+    float4 gl_FragCoord : SV_Position;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 fragColor : SV_Target0;
+};
+
+static float globalScale;
+static float noiseTexScale;
+static float detailTexScale;
+static float timeRandom;
+static float2 adjustedCloudsOffset;
+static float2 direction1;
+static float2 direction2;
+static float warpIntensity;
+static float panScale;
+static float2 adjustedMapPosition;
+static float2 adjustedUV;
+static float2 uv;
+static float2 noiseUV;
+static float speedbase;
+static float4 windRotationMask;
+static float2 uvDir1;
+static float2 uvDir2;
+
+float4 panningTexture(float2 uv_1, float2 speed, float fracScaledTime, float2 sinCosTimeHalf, Texture2D<float4> textureInput, SamplerState _textureInput_sampler)
+{
+    float2 uvDist = ((uv_1 * 2.0f) + fracScaledTime.xx) + (sinCosTimeHalf.yx / speed);
+    float4 pannerOut = textureInput.Sample(_textureInput_sampler, uvDist);
+    return pannerOut;
+}
+
+float4 combineColorAndLight(float4 color, float4 light)
+{
+    return float4(clamp(color.xyz * (color.xyz + max(light.xyz, 0.0f.xxx)), 0.0f.xxx, 1.0f.xxx), 1.0f);
+}
+
+float4 cloudsFunction(float2 offset, float speed)
+{
+    float globalSpeed = 1.0f * speed;
+    float noisePanSpeed = 50.0f * globalSpeed;
+    float globalPanSpeed = 100.0f * globalSpeed;
+    float detailPanSpeed = 0.100000001490116119384765625f * globalSpeed;
+    float2 param = (noiseUV * noiseTexScale) + offset;
+    float2 param_1 = uvDir1 * noisePanSpeed;
+    float param_2 = _47_fracScaledTime;
+    float2 param_3 = _47_sinCosTimeHalf;
+    float4 _noise1 = panningTexture(param, param_1, param_2, param_3, noiseTexture, _noiseTexture_sampler);
+    float2 param_4 = (noiseUV * noiseTexScale) + offset;
+    float2 param_5 = uvDir2 * noisePanSpeed;
+    float param_6 = _47_fracScaledTime;
+    float2 param_7 = _47_sinCosTimeHalf;
+    float4 _noise2 = panningTexture(param_4, param_5, param_6, param_7, noiseTexture, _noiseTexture_sampler);
+    float2 appendUvs1 = float2(_noise1.x, _noise2.y) * (warpIntensity * 50.0f);
+    float2 appendUvs2 = float2(_noise1.y, _noise2.x) * (warpIntensity * 100.0f);
+    float2 appendUvs = lerp(appendUvs1, appendUvs2, ((_47_sinCosTimeHalf.x * _47_sinCosTimeHalf.y) * 2.0f).xx);
+    float2 warpMix = lerp(appendUvs, (adjustedUV * 0.4000000059604644775390625f) + offset, 0.4000000059604644775390625f.xx);
+    float2 param_8 = ((warpMix * 2.0f) * globalScale) + offset;
+    float2 param_9 = uvDir2 * globalPanSpeed;
+    float param_10 = _47_fracScaledTime;
+    float2 param_11 = _47_sinCosTimeHalf;
+    float4 globalPan = panningTexture(param_8, param_9, param_10, param_11, detailTexture, _detailTexture_sampler);
+    float2 param_12 = (noiseUV * detailTexScale) + offset;
+    float2 param_13 = uvDir1 / (detailPanSpeed * detailTexScale).xx;
+    float param_14 = _47_fracScaledTime;
+    float2 param_15 = _47_sinCosTimeHalf;
+    float4 noiseOverlay1 = panningTexture(param_12, param_13, param_14, param_15, detailTexture, _detailTexture_sampler);
+    float2 param_16 = (noiseUV * detailTexScale) + offset;
+    float2 param_17 = uvDir2 / (detailPanSpeed * detailTexScale).xx;
+    float param_18 = _47_fracScaledTime;
+    float2 param_19 = _47_sinCosTimeHalf;
+    float4 noiseOverlay2 = panningTexture(param_16, param_17, param_18, param_19, detailTexture, _detailTexture_sampler);
+    float4 noiseOverlay = lerp(noiseOverlay1, noiseOverlay2, windRotationMask.y.xxxx);
+    globalPan = clamp(globalPan - 0.5f.xxxx, 0.0f.xxxx, 1.0f.xxxx) * 2.0f;
+    float4 outputTexture = clamp(lerp(globalPan * noiseOverlay, globalPan, 0.300000011920928955078125f.xxxx), 0.0f.xxxx, 1.0f.xxxx);
+    return outputTexture;
+}
+
+float calculateLowlandIntensityBilinear()
+{
+    float intensity = lerp(lerp(vCornerIntensities.x, vCornerIntensities.y, vCellUV.x), lerp(vCornerIntensities.z, vCornerIntensities.w, vCellUV.x), vCellUV.y);
+    return smoothstep(0.0f, 0.75f, intensity);
+}
+
+void frag_main()
+{
+    globalScale = 0.100000001490116119384765625f;
+    noiseTexScale = 0.1500000059604644775390625f;
+    detailTexScale = 1.2000000476837158203125f;
+    timeRandom = _47_timeBasedRandomValue;
+    adjustedCloudsOffset = clamp(_47_cloudsOffset, (-3000.0f).xx, 2000.0f.xx);
+    direction1 = adjustedCloudsOffset * float2(0.5f, 1.5f);
+    direction2 = adjustedCloudsOffset;
+    warpIntensity = 0.0074999998323619365692138671875f / globalScale;
+    panScale = 2.0f;
+    adjustedMapPosition = (((float2(gl_FragCoord.xy) / _47_renderScale.xx) + _47_pixelShift) / (32.0f * _47_zoom).xx) * 32.0f;
+    adjustedUV = (adjustedMapPosition + adjustedCloudsOffset) / 1024.0f.xx;
+    uv = adjustedUV + 10.0f.xx;
+    noiseUV = uv * panScale;
+    speedbase = 0.5f * _47_animationSpeed;
+    float2 param = uv / 100.0f.xx;
+    float2 param_1 = adjustedCloudsOffset;
+    float param_2 = _47_fracScaledTime;
+    float2 param_3 = _47_sinCosTimeHalf;
+    windRotationMask = panningTexture(param, param_1, param_2, param_3, noiseTexture, _noiseTexture_sampler);
+    uvDir1 = speedbase.xx / direction1;
+    uvDir2 = speedbase.xx / direction2;
+    float4 light = lightmap.Sample(_lightmap_sampler, float2(gl_FragCoord.xy) / _47_renderResolution);
+    float intensity = clamp(timeRandom, 0.4000000059604644775390625f, 0.5f) * 0.60000002384185791015625f;
+    float4 param_4 = _47_color1;
+    float4 param_5 = light;
+    float2 param_6 = 0.0f.xx;
+    float param_7 = 1.0f;
+    float4 fogTexture1 = (combineColorAndLight(param_4, param_5) * lerp(cloudsFunction(param_6, param_7).x, 0.800000011920928955078125f, 0.300000011920928955078125f)) * intensity;
+    float4 param_8 = _47_color2;
+    float4 param_9 = light;
+    float2 param_10 = 0.0500000007450580596923828125f.xx;
+    float param_11 = 0.25f;
+    float4 fogTexture2 = ((combineColorAndLight(param_8, param_9) * lerp(cloudsFunction(param_10, param_11).x, 0.800000011920928955078125f, 0.300000011920928955078125f)) * intensity) * 0.5f;
+    float mask = 1.0f - fogMask.Sample(_fogMask_sampler, float2(gl_FragCoord.xy) / _47_renderResolution).w;
+    fragColor = ((fogTexture1 + fogTexture2) * mask) * calculateLowlandIntensityBilinear();
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    gl_FragCoord = stage_input.gl_FragCoord;
+    gl_FragCoord.w = 1.0 / gl_FragCoord.w;
+    vCornerIntensities = stage_input.vCornerIntensities;
+    vCellUV = stage_input.vCellUV;
+    vColor = stage_input.vColor;
+    vCubicCoeffs = stage_input.vCubicCoeffs;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.fragColor = fragColor;
+    return stage_output;
+}

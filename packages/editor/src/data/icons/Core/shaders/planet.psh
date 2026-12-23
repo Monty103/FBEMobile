@@ -1,0 +1,531 @@
+struct HeroCloud
+{
+    float4 positionAndSize;
+    float4 lookupCoord;
+    float rotation;
+    uint projectionType;
+    uint cloudType;
+    float rotationBonus;
+};
+
+cbuffer fsConstants : register(b0)
+{
+    float _100_mapTick : packoffset(c0);
+    float _100_planetDistance : packoffset(c0.y);
+    float _100_atmosphereThickness : packoffset(c0.z);
+    uint _100_flags : packoffset(c0.w);
+    float4 _100_atmosphereColor : packoffset(c1);
+    float4 _100_specularColor : packoffset(c2);
+    float4 _100_lightColor : packoffset(c3);
+    float4 _100_lightDirection : packoffset(c4);
+    float4 _100_atmosphereRayLightColor1 : packoffset(c5);
+    float4 _100_atmosphereRayLightColor2 : packoffset(c6);
+    float _100_surfaceNormalIntensity : packoffset(c7);
+    float _100_cloudNormalIntensity : packoffset(c7.y);
+    float _100_specularIntensity : packoffset(c7.z);
+    float _100_cloudiness : packoffset(c7.w);
+    float _100_emissionScalar : packoffset(c8);
+    float _100_lightRadius : packoffset(c8.y);
+    float _100_lightIntensityContrast : packoffset(c8.z);
+    float _100_surfaceVerticalOffset : packoffset(c8.w);
+    float _100_cloudVerticalOffset : packoffset(c9);
+    float _100_cloudFlowIntensity : packoffset(c9.y);
+    float _100_cloudFlowSeconds : packoffset(c9.z);
+    float _100_cloudPanningBonus : packoffset(c9.w);
+    float4 _100_lookupCoordsSurface : packoffset(c10);
+    float4 _100_lookupCoordsNormal : packoffset(c11);
+    float4 _100_lookupCoordsReflectivity : packoffset(c12);
+    float4 _100_lookupCoordsEmission : packoffset(c13);
+    float4 _100_lookupCoordsGlobalCloud : packoffset(c14);
+    float4 _100_lookupCoordsGlobalCloudNormal : packoffset(c15);
+    float4 _100_lookupCoordsGlobalCloudFlow : packoffset(c16);
+    row_major float4x4 _100_surfaceRotation : packoffset(c17);
+    HeroCloud _100_heroClouds[4] : packoffset(c21);
+};
+
+Texture2D<float4> heroCloudTexture1 : register(t7);
+SamplerState _heroCloudTexture1_sampler : register(s7);
+Texture2D<float4> heroCloudTexture2 : register(t8);
+SamplerState _heroCloudTexture2_sampler : register(s8);
+Texture2D<float4> heroCloudTexture3 : register(t9);
+SamplerState _heroCloudTexture3_sampler : register(s9);
+Texture2D<float4> surfaceTexture : register(t0);
+SamplerState _surfaceTexture_sampler : register(s0);
+Texture2D<float4> emissionTexture : register(t3);
+SamplerState _emissionTexture_sampler : register(s3);
+Texture2D<float4> normalTexture : register(t1);
+SamplerState _normalTexture_sampler : register(s1);
+Texture2D<float4> reflectivityTexture : register(t2);
+SamplerState _reflectivityTexture_sampler : register(s2);
+Texture2D<float4> globalCloudFlowTexture : register(t6);
+SamplerState _globalCloudFlowTexture_sampler : register(s6);
+Texture2D<float4> globalCloudTexture : register(t4);
+SamplerState _globalCloudTexture_sampler : register(s4);
+Texture2D<float4> globalCloudNormalTexture : register(t5);
+SamplerState _globalCloudNormalTexture_sampler : register(s5);
+
+static float2 uv;
+static float4 fragColor;
+static float vExtra;
+
+struct SPIRV_Cross_Input
+{
+    float2 uv : TEXCOORD0;
+    float vExtra : TEXCOORD1;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 fragColor : SV_Target0;
+};
+
+static float3 lightDir;
+static float2 sphereCenter;
+static float planetRadius;
+static float atmosphereRadius;
+static float planetRadius2;
+static bool emissionScalesWithShadow;
+static bool heroCloudsAreEmissive;
+static float PI;
+static float adjustedTime;
+static float3 lightDirWithRadius;
+
+float mod(float x, float y)
+{
+    return x - y * floor(x / y);
+}
+
+float2 mod(float2 x, float2 y)
+{
+    return x - y * floor(x / y);
+}
+
+float3 mod(float3 x, float3 y)
+{
+    return x - y * floor(x / y);
+}
+
+float4 mod(float4 x, float4 y)
+{
+    return x - y * floor(x / y);
+}
+
+float3 cameraToSphere(float2 screenUV)
+{
+    float2 offset = screenUV - sphereCenter;
+    float distSq = dot(offset, offset);
+    if (distSq > planetRadius2)
+    {
+        return 0.0f.xxx;
+    }
+    float z = sqrt(planetRadius2 - distSq);
+    return float3(offset, z);
+}
+
+float2 sphereNormalToUV(float3 normal)
+{
+    float3 n = normalize(normal);
+    return float2(0.5f + (atan2(n.x, n.z) / 6.28318023681640625f), 0.5f - (asin(n.y) / 3.141590118408203125f));
+}
+
+float2 remap(float2 uv_1, float4 lookupCoords)
+{
+    return (uv_1 * float2(lookupCoords.z, lookupCoords.w)) + float2(lookupCoords.x, lookupCoords.y);
+}
+
+float4 sampleSphereTexture(Texture2D<float4> image, SamplerState _image_sampler, float2 sphereUV, float4 lookupCoords)
+{
+    float2 uvDx = ddx(sphereUV);
+    float2 uvDy = ddy(sphereUV);
+    uvDx.x -= round(uvDx.x);
+    uvDy.x -= round(uvDy.x);
+    float latitudeScale = sin(clamp(sphereUV.y, 0.0f, 1.0f) * PI);
+    uvDx.x *= latitudeScale;
+    uvDy.x *= latitudeScale;
+    float2 lookupScale = float2(lookupCoords.z, lookupCoords.w);
+    float2 param = sphereUV;
+    float4 param_1 = lookupCoords;
+    return image.SampleGrad(_image_sampler, remap(param, param_1), uvDx * lookupScale, uvDy * lookupScale);
+}
+
+float3 rotateVector(float3 v, float angle, float3 axis)
+{
+    float cosAngle = cos(angle);
+    float sinAngle = sin(angle);
+    return ((v * cosAngle) + (cross(axis, v) * sinAngle)) + ((axis * dot(axis, v)) * (1.0f - cosAngle));
+}
+
+float3 perturbNormal(float3 normal, float2 normalCol, float intensity)
+{
+    float3 param = normal;
+    float param_1 = normalCol.x;
+    float3 param_2 = float3(0.0f, 1.0f, 0.0f);
+    float3 perturbedNormal = rotateVector(param, param_1, param_2);
+    float3 param_3 = perturbedNormal;
+    float param_4 = normalCol.y;
+    float3 param_5 = float3(1.0f, 0.0f, 0.0f);
+    perturbedNormal = rotateVector(param_3, param_4, param_5);
+    return lerp(normal, normal * perturbedNormal, intensity.xxx);
+}
+
+float clampedContrast(float inputValue, float factor, float curvature)
+{
+    return clamp(pow(((inputValue - 0.5f) * factor) + 0.5f, curvature), 0.0f, 1.0f);
+}
+
+float rangeOffset(float inputValue, float contrast)
+{
+    return ((clamp(inputValue, 0.0f, 1.0f) - contrast) * 1.0f) / (1.0f - contrast);
+}
+
+float cheapContrast(float inputValue, float contrast)
+{
+    return ((clamp(inputValue + contrast, 0.0f, 1.0f) - contrast) * 1.0f) / (1.0f - contrast);
+}
+
+float3 uvToSphereNormal(float2 uv_1)
+{
+    float phi = ((uv_1.x - 0.5f) * 2.0f) * 3.141590118408203125f;
+    float theta = (0.5f - uv_1.y) * 3.141590118408203125f;
+    return float3(cos(theta) * sin(phi), sin(theta), cos(theta) * cos(phi));
+}
+
+float2 sphereNormalToDecal(float3 normal, float3 decalDirection, uint projectionType)
+{
+    float3 n = normalize(normal);
+    float3 d = normalize(decalDirection);
+    bool flip = false;
+    if (dot(n, d) > 0.0f)
+    {
+        if ((projectionType == 2u) || (projectionType == 3u))
+        {
+            d = -d;
+            flip = true;
+        }
+        else
+        {
+            return (-1.0f).xx;
+        }
+    }
+    float3 tangent = normalize(cross(d, float3(0.0f, 1.0f, 0.0f)));
+    if (length(tangent) < 0.001000000047497451305389404296875f)
+    {
+        tangent = normalize(cross(d, float3(1.0f, 0.0f, 0.0f)));
+    }
+    float3 bitangent = cross(d, tangent);
+    float u = dot(n, tangent);
+    float v = dot(n, bitangent);
+    return float2(u, v) * (((projectionType == 3u) && flip) ? (-1.0f) : 1.0f);
+}
+
+float2 cloudRemap(float2 uv_1, float2 size, float angle)
+{
+    float2 rotUV = float2((uv_1.x * cos(angle)) - (uv_1.y * sin(angle)), (uv_1.x * sin(angle)) + (uv_1.y * cos(angle)));
+    float2 diff = abs(rotUV);
+    float2 scale = size * 2.0f;
+    bool _434 = diff.x < size.x;
+    bool _442;
+    if (_434)
+    {
+        _442 = diff.y < size.y;
+    }
+    else
+    {
+        _442 = _434;
+    }
+    if (_442)
+    {
+        return (rotUV / scale) + 0.5f.xx;
+    }
+    return (-10.0f).xx;
+}
+
+float4 drawHeroCloud(float3 normal, HeroCloud heroCloud)
+{
+    float2 cloudPosition = heroCloud.positionAndSize.xy;
+    float2 cloudSize = heroCloud.positionAndSize.zw;
+    if (heroCloud.projectionType == 0u)
+    {
+        return 0.0f.xxxx;
+    }
+    float2 param = cloudPosition;
+    float3 cloudNormal = uvToSphereNormal(param);
+    float3 param_1 = normal;
+    float3 param_2 = cloudNormal;
+    uint param_3 = heroCloud.projectionType;
+    float2 sphereUVClouds = sphereNormalToDecal(param_1, param_2, param_3);
+    float2 param_4 = sphereUVClouds;
+    float2 param_5 = cloudSize;
+    float param_6 = (_100_mapTick * heroCloud.rotation) + heroCloud.rotationBonus;
+    float2 cloudsColorUV = cloudRemap(param_4, param_5, param_6);
+    if (cloudsColorUV.x == (-10.0f))
+    {
+        return 0.0f.xxxx;
+    }
+    if (heroCloud.cloudType == 1u)
+    {
+        float2 param_7 = cloudsColorUV;
+        float4 param_8 = heroCloud.lookupCoord;
+        return heroCloudTexture1.Sample(_heroCloudTexture1_sampler, remap(param_7, param_8));
+    }
+    else
+    {
+        if (heroCloud.cloudType == 2u)
+        {
+            float2 param_9 = cloudsColorUV;
+            float4 param_10 = heroCloud.lookupCoord;
+            return heroCloudTexture2.Sample(_heroCloudTexture2_sampler, remap(param_9, param_10));
+        }
+        else
+        {
+            if (heroCloud.cloudType == 3u)
+            {
+                float2 param_11 = cloudsColorUV;
+                float4 param_12 = heroCloud.lookupCoord;
+                return heroCloudTexture3.Sample(_heroCloudTexture3_sampler, remap(param_11, param_12));
+            }
+        }
+    }
+    return 0.0f.xxxx;
+}
+
+float fresnel(float3 inputNormal, float amount)
+{
+    return pow(1.0f - clamp(dot(normalize(inputNormal), float3(0.0f, 0.0f, 1.0f)), 0.0f, 1.0f), amount);
+}
+
+void frag_main()
+{
+    lightDir = normalize(_100_lightDirection.xyz);
+    sphereCenter = 0.5f.xx;
+    planetRadius = 0.5f - _100_atmosphereThickness;
+    atmosphereRadius = _100_atmosphereThickness;
+    planetRadius2 = planetRadius * planetRadius;
+    emissionScalesWithShadow = (_100_flags & 1u) != 0u;
+    heroCloudsAreEmissive = (_100_flags & 2u) != 0u;
+    PI = 3.1415927410125732421875f;
+    adjustedTime = _100_mapTick / 60.0f;
+    lightDirWithRadius = lightDir * _100_lightRadius;
+    float2 screenUV = uv;
+    float2 param = screenUV;
+    float3 normal = cameraToSphere(param);
+    if (all(bool3(normal.x == 0.0f.xxx.x, normal.y == 0.0f.xxx.y, normal.z == 0.0f.xxx.z)))
+    {
+        discard;
+    }
+    float3 sphereNormal = mul(float4(normal, 0.0f), _100_surfaceRotation).xyz;
+    float3 param_1 = sphereNormal;
+    float2 sphereUV = sphereNormalToUV(param_1);
+    float2 param_2 = sphereUV;
+    float4 param_3 = _100_lookupCoordsSurface;
+    float4 surfaceColor = sampleSphereTexture(surfaceTexture, _surfaceTexture_sampler, param_2, param_3);
+    float2 param_4 = sphereUV;
+    float4 param_5 = _100_lookupCoordsEmission;
+    float3 emissionColor = sampleSphereTexture(emissionTexture, _emissionTexture_sampler, param_4, param_5).xyz;
+    float2 param_6 = sphereUV;
+    float4 param_7 = _100_lookupCoordsNormal;
+    float2 normalCol = sampleSphereTexture(normalTexture, _normalTexture_sampler, param_6, param_7).xy;
+    float3 param_8 = normal;
+    float2 param_9 = normalCol;
+    float param_10 = _100_surfaceNormalIntensity;
+    float3 surfaceNormal = perturbNormal(param_8, param_9, param_10);
+    float lightIntensitySmooth = dot(normal, lightDirWithRadius);
+    float lightIntensitySurface = dot(surfaceNormal, lightDirWithRadius);
+    float param_11 = lightIntensitySurface;
+    float param_12 = _100_lightIntensityContrast;
+    float param_13 = 1.0f;
+    lightIntensitySurface = clamp(clampedContrast(param_11, param_12, param_13), 0.100000001490116119384765625f, 1.0f);
+    float param_14 = lightIntensitySmooth;
+    float param_15 = _100_lightIntensityContrast;
+    float param_16 = 1.0f;
+    lightIntensitySmooth = clamp(clampedContrast(param_14, param_15, param_16), 0.100000001490116119384765625f, 1.0f);
+    float3 reflectionDir = (normal * (2.0f * dot(surfaceNormal, lightDir))) - lightDir;
+    float param_17 = dot(reflectionDir, -normalize(surfaceNormal)) * 1.65999996662139892578125f;
+    float param_18 = 0.800000011920928955078125f;
+    float specularAngle = clamp(rangeOffset(param_17, param_18), 0.0f, 1.0f);
+    float2 param_19 = sphereUV;
+    float4 param_20 = _100_lookupCoordsReflectivity;
+    float reflectivityCol = sampleSphereTexture(reflectivityTexture, _reflectivityTexture_sampler, param_19, param_20).x;
+    float param_21 = specularAngle;
+    float param_22 = max(1.0f - pow(_100_lightRadius / 6.0f, 2.0f), 0.5f);
+    float specularWithDistance = rangeOffset(param_21, param_22);
+    float lightIntensitySpecular = clamp((specularWithDistance * reflectivityCol) * _100_specularIntensity, 0.0f, 1.0f);
+    float3 lightIntensitySurfaceV3 = lightIntensitySurface.xxx * _100_lightColor.xyz;
+    float3 atmosphereRayLightColor = lerp(_100_atmosphereRayLightColor1.xyz * 10.0f, _100_atmosphereRayLightColor2.xyz * 10.0f, lightIntensitySurfaceV3);
+    lightIntensitySurfaceV3 *= lerp(lightIntensitySurfaceV3, lightIntensitySurfaceV3 * atmosphereRayLightColor, 1.0f.xxx - lightIntensitySurfaceV3);
+    float param_23 = dot(normal, float3(0.0f, 0.0f, 1.0f)) - _100_surfaceVerticalOffset;
+    float param_24 = 0.9900000095367431640625f;
+    float surfaceAtmosphericFresnel = clamp(cheapContrast(param_23, param_24), 0.0f, 1.0f);
+    float param_25 = dot(normal, float3(0.0f, 0.0f, 1.0f)) - _100_cloudVerticalOffset;
+    float param_26 = 0.949999988079071044921875f;
+    float cloudAtmosphericFresnel = clamp(cheapContrast(param_25, param_26), 0.0f, 1.0f);
+    surfaceColor = clamp(surfaceColor * surfaceAtmosphericFresnel, 0.0f.xxxx, 1.0f.xxxx);
+    float3 lightIntensitySpecularV3 = float3(((_100_specularColor * lightIntensitySpecular) * _100_lightColor).xyz);
+    float4 _845 = surfaceColor;
+    float3 _847 = _845.xyz + lightIntensitySpecularV3;
+    surfaceColor.x = _847.x;
+    surfaceColor.y = _847.y;
+    surfaceColor.z = _847.z;
+    float4 _855 = surfaceColor;
+    float3 _857 = _855.xyz * lightIntensitySurfaceV3;
+    surfaceColor.x = _857.x;
+    surfaceColor.y = _857.y;
+    surfaceColor.z = _857.z;
+    float4 globalCloudColor = 0.0f.xxxx;
+    float3 globalCloudNormal = float3(0.0f, 0.0f, 1.0f);
+    float2 cloudUV = sphereUV;
+    cloudUV.x = mod(cloudUV.x + _100_cloudPanningBonus, 1.0f);
+    float2 param_27 = cloudUV;
+    float3 cloudNormal = uvToSphereNormal(param_27);
+    float2 param_28 = cloudUV;
+    float4 param_29 = _100_lookupCoordsGlobalCloudFlow;
+    float2 trueFlowMapData = sampleSphereTexture(globalCloudFlowTexture, _globalCloudFlowTexture_sampler, param_28, param_29).xy;
+    float cloudProgressA = mod(adjustedTime, _100_cloudFlowSeconds) / _100_cloudFlowSeconds;
+    float cloudProgressB = mod(adjustedTime + (_100_cloudFlowSeconds / 2.0f), _100_cloudFlowSeconds) / _100_cloudFlowSeconds;
+    float2 flowShiftA = (((trueFlowMapData * 2.0f) - 1.0f.xx) * cloudProgressA) * _100_cloudFlowIntensity;
+    float2 flowShiftB = (((trueFlowMapData * 2.0f) - 1.0f.xx) * cloudProgressB) * _100_cloudFlowIntensity;
+    float3 right = normalize(cross(cloudNormal, float3(0.0f, 1.0f, 0.0f)));
+    float3 param_30 = cloudNormal;
+    float param_31 = -flowShiftA.y;
+    float3 param_32 = right;
+    float3 shiftedGlobalCloudNormalA = normalize(rotateVector(param_30, param_31, param_32));
+    float3 param_33 = cloudNormal;
+    float param_34 = -flowShiftB.y;
+    float3 param_35 = right;
+    float3 shiftedGlobalCloudNormalB = normalize(rotateVector(param_33, param_34, param_35));
+    float3 up = normalize(cross(cloudNormal, right));
+    float3 param_36 = shiftedGlobalCloudNormalA;
+    float param_37 = flowShiftA.x;
+    float3 param_38 = up;
+    shiftedGlobalCloudNormalA = normalize(rotateVector(param_36, param_37, param_38));
+    float3 param_39 = shiftedGlobalCloudNormalB;
+    float param_40 = flowShiftB.x;
+    float3 param_41 = up;
+    shiftedGlobalCloudNormalB = normalize(rotateVector(param_39, param_40, param_41));
+    float3 param_42 = shiftedGlobalCloudNormalA;
+    float2 shiftedCloudUVA = sphereNormalToUV(param_42);
+    float3 param_43 = shiftedGlobalCloudNormalB;
+    float2 shiftedCloudUVB = sphereNormalToUV(param_43);
+    float2 param_44 = shiftedCloudUVA;
+    float4 param_45 = _100_lookupCoordsGlobalCloud;
+    float4 shiftedCloudDataA = sampleSphereTexture(globalCloudTexture, _globalCloudTexture_sampler, param_44, param_45);
+    float2 param_46 = shiftedCloudUVB;
+    float4 param_47 = _100_lookupCoordsGlobalCloud;
+    float4 shiftedCloudDataB = sampleSphereTexture(globalCloudTexture, _globalCloudTexture_sampler, param_46, param_47);
+    float2 param_48 = shiftedCloudUVA;
+    float4 param_49 = _100_lookupCoordsGlobalCloudNormal;
+    float2 shiftedCloudNormalDataA = sampleSphereTexture(globalCloudNormalTexture, _globalCloudNormalTexture_sampler, param_48, param_49).xy;
+    float2 param_50 = shiftedCloudUVB;
+    float4 param_51 = _100_lookupCoordsGlobalCloudNormal;
+    float2 shiftedCloudNormalDataB = sampleSphereTexture(globalCloudNormalTexture, _globalCloudNormalTexture_sampler, param_50, param_51).xy;
+    float blendAB = 0.5f + (0.5f * cos((PI * 2.0f) * cloudProgressA));
+    globalCloudColor = lerp(shiftedCloudDataA, shiftedCloudDataB, blendAB.xxxx);
+    float cloudiness = clamp(1.0f - _100_cloudiness, 0.0f, 1.0f);
+    float param_52 = globalCloudColor.w;
+    float param_53 = cloudiness;
+    globalCloudColor.w = clamp(rangeOffset(param_52, param_53), 0.0f, 1.0f);
+    float2 globalCloudNormalData = lerp(shiftedCloudNormalDataA, shiftedCloudNormalDataB, blendAB.xx);
+    float3 param_54 = sphereNormal;
+    float2 param_55 = globalCloudNormalData;
+    float param_56 = _100_cloudNormalIntensity;
+    globalCloudNormal = perturbNormal(param_54, param_55, param_56);
+    float4 _1066 = globalCloudColor;
+    float3 _1068 = _1066.xyz * clamp(cloudAtmosphericFresnel, 0.0f, 1.0f);
+    globalCloudColor.x = _1068.x;
+    globalCloudColor.y = _1068.y;
+    globalCloudColor.z = _1068.z;
+    float4 heroCloudColor = 0.0f.xxxx;
+    float3 param_57 = sphereNormal;
+    HeroCloud param_58;
+    param_58.positionAndSize = _100_heroClouds[0].positionAndSize;
+    param_58.lookupCoord = _100_heroClouds[0].lookupCoord;
+    param_58.rotation = _100_heroClouds[0].rotation;
+    param_58.projectionType = _100_heroClouds[0].projectionType;
+    param_58.cloudType = _100_heroClouds[0].cloudType;
+    param_58.rotationBonus = _100_heroClouds[0].rotationBonus;
+    float4 heroCloudColor1 = drawHeroCloud(param_57, param_58);
+    float3 param_59 = sphereNormal;
+    HeroCloud param_60;
+    param_60.positionAndSize = _100_heroClouds[1].positionAndSize;
+    param_60.lookupCoord = _100_heroClouds[1].lookupCoord;
+    param_60.rotation = _100_heroClouds[1].rotation;
+    param_60.projectionType = _100_heroClouds[1].projectionType;
+    param_60.cloudType = _100_heroClouds[1].cloudType;
+    param_60.rotationBonus = _100_heroClouds[1].rotationBonus;
+    float4 heroCloudColor2 = drawHeroCloud(param_59, param_60);
+    float3 param_61 = sphereNormal;
+    HeroCloud param_62;
+    param_62.positionAndSize = _100_heroClouds[2].positionAndSize;
+    param_62.lookupCoord = _100_heroClouds[2].lookupCoord;
+    param_62.rotation = _100_heroClouds[2].rotation;
+    param_62.projectionType = _100_heroClouds[2].projectionType;
+    param_62.cloudType = _100_heroClouds[2].cloudType;
+    param_62.rotationBonus = _100_heroClouds[2].rotationBonus;
+    float4 heroCloudColor3 = drawHeroCloud(param_61, param_62);
+    float3 param_63 = sphereNormal;
+    HeroCloud param_64;
+    param_64.positionAndSize = _100_heroClouds[3].positionAndSize;
+    param_64.lookupCoord = _100_heroClouds[3].lookupCoord;
+    param_64.rotation = _100_heroClouds[3].rotation;
+    param_64.projectionType = _100_heroClouds[3].projectionType;
+    param_64.cloudType = _100_heroClouds[3].cloudType;
+    param_64.rotationBonus = _100_heroClouds[3].rotationBonus;
+    float4 heroCloudColor4 = drawHeroCloud(param_63, param_64);
+    float3 heroCloudColorRGB = max(max(heroCloudColor1.xyz, heroCloudColor2.xyz), max(heroCloudColor3.xyz, heroCloudColor4.xyz));
+    heroCloudColorRGB *= clamp(cloudAtmosphericFresnel, 0.0f, 1.0f);
+    float heroCloudColorA = clamp(((heroCloudColor1.w + heroCloudColor2.w) + heroCloudColor3.w) + heroCloudColor4.w, 0.0f, 1.0f);
+    heroCloudColor = float4(heroCloudColorRGB, heroCloudColorA);
+    globalCloudColor = lerp(globalCloudColor, heroCloudColor, clamp(heroCloudColor.w, 0.0f, 1.0f).xxxx);
+    globalCloudNormal = lerp(globalCloudNormal, sphereNormal, clamp(heroCloudColor.w, 0.0f, 1.0f).xxx);
+    emissionColor += (((heroCloudColor.xyz * heroCloudColor.w) * cloudAtmosphericFresnel) * float(heroCloudsAreEmissive));
+    float lightIntensityClouds = dot(globalCloudNormal, lightDir);
+    lightIntensityClouds = pow(lightIntensityClouds + 0.5f, 4.0f);
+    float4 _1223 = globalCloudColor;
+    float4 _1225 = globalCloudColor;
+    float3 _1237 = lerp(_1223.xyz, (_1225.xyz * 1.5f) * _100_lightColor.xyz, clamp(lightIntensityClouds * 2.0f, 0.0f, 1.0f).xxx);
+    globalCloudColor.x = _1237.x;
+    globalCloudColor.y = _1237.y;
+    globalCloudColor.z = _1237.z;
+    fragColor = surfaceColor;
+    float4 _1247 = fragColor;
+    float3 _1257 = lerp(_1247.xyz, globalCloudColor.xyz * lightIntensitySmooth, clamp(globalCloudColor.w, 0.0f, 1.0f).xxx);
+    fragColor.x = _1257.x;
+    fragColor.y = _1257.y;
+    fragColor.z = _1257.z;
+    float3 param_65 = normal;
+    float param_66 = 2.0f;
+    fragColor = lerp(fragColor, float4((_100_atmosphereColor.xyz * 10.0f) * lightIntensitySurfaceV3, 1.0f), clamp((lightIntensitySmooth.xxxx * (fresnel(param_65, param_66) + 0.100000001490116119384765625f)) * (_100_atmosphereColor.w * 10.0f), 0.0f.xxxx, 1.0f.xxxx));
+    float3 param_67 = normal - float3(0.0f, 0.0f, 0.100000001490116119384765625f);
+    float param_68 = 2.0f;
+    emissionColor = ((emissionColor * _100_emissionScalar) * (1.0f - fresnel(param_67, param_68))) * (1.0f - (lightIntensitySurface * 0.60000002384185791015625f));
+    emissionColor = lerp(0.0f.xxx, emissionColor, surfaceAtmosphericFresnel.xxx);
+    float _1328;
+    if (emissionScalesWithShadow)
+    {
+        _1328 = 1.0f - lightIntensitySurface;
+    }
+    else
+    {
+        _1328 = 1.0f;
+    }
+    float4 _1337 = fragColor;
+    float3 _1339 = _1337.xyz + lerp(0.0f.xxx, lerp(emissionColor, emissionColor * float3(0.4587999880313873291015625f, 0.4979999959468841552734375f, 0.533299982547760009765625f), clamp(globalCloudColor.w + 0.100000001490116119384765625f, 0.0f, 1.0f).xxx), _1328.xxx);
+    fragColor.x = _1339.x;
+    fragColor.y = _1339.y;
+    fragColor.z = _1339.z;
+    float distanceFade = clamp(1.0499999523162841796875f - (abs(_100_planetDistance) / 100.0f), 0.0f, 1.0f);
+    fragColor *= float4(distanceFade.xxx, clamp(pow(distanceFade * 1.5f, 0.20000000298023223876953125f), 0.0f, 1.0f));
+    float param_69 = dot(normal, float3(0.0f, 0.0f, 1.0f));
+    float param_70 = 0.89999997615814208984375f;
+    fragColor *= cheapContrast(param_69, param_70);
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    uv = stage_input.uv;
+    vExtra = stage_input.vExtra;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.fragColor = fragColor;
+    return stage_output;
+}

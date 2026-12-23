@@ -1,0 +1,301 @@
+struct EffectData
+{
+    uint flags;
+    uint radius;
+    float2 shift;
+};
+
+cbuffer EffectUniforms : register(b0)
+{
+    float2 _67_textureUVShift : packoffset(c0);
+    float2 _67_textureUVSize : packoffset(c0.z);
+    float2 _67_textureMaskUVShift : packoffset(c1);
+    float2 _67_textureMaskUVSize : packoffset(c1.z);
+    float2 _67_effectMaskUVShift : packoffset(c2);
+    float2 _67_effectMaskUVSize : packoffset(c2.z);
+    float _67_opacity : packoffset(c3);
+    float _67_rotation : packoffset(c3.y);
+    float _67_zoom : packoffset(c3.z);
+    uint _67_flags : packoffset(c3.w);
+    float2 _67_cloudOffset : packoffset(c4);
+    float2 _67_podOffset : packoffset(c4.z);
+    float2 _67_spawnOffset : packoffset(c5);
+    float2 _67_texSize : packoffset(c5.z);
+    float2 _67_resolution : packoffset(c6);
+    float2 _67_distanceTravelled : packoffset(c6.z);
+    EffectData _67_effectData[2] : packoffset(c7);
+};
+
+Texture2D<float4> cloudLayerEffectMask : register(t2);
+SamplerState _cloudLayerEffectMask_sampler : register(s2);
+Texture2D<float4> cloudLayerTextureMask : register(t1);
+SamplerState _cloudLayerTextureMask_sampler : register(s1);
+Texture2D<float4> cloudLayerTexture : register(t0);
+SamplerState _cloudLayerTexture_sampler : register(s0);
+
+static float2 vUV;
+static float4 fragColor;
+static float4 vColor;
+
+struct SPIRV_Cross_Input
+{
+    float2 vUV : TEXCOORD0;
+    float4 vColor : TEXCOORD1;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 fragColor : SV_Target0;
+};
+
+static uint maskAdvFlag;
+static uint quadTexFlag;
+static uint textureOriginType;
+
+float mod(float x, float y)
+{
+    return x - y * floor(x / y);
+}
+
+float2 mod(float2 x, float2 y)
+{
+    return x - y * floor(x / y);
+}
+
+float3 mod(float3 x, float3 y)
+{
+    return x - y * floor(x / y);
+}
+
+float4 mod(float4 x, float4 y)
+{
+    return x - y * floor(x / y);
+}
+
+float2 shiftOrigin(float2 uv, uint originType)
+{
+    if (originType == 0u)
+    {
+        return uv + _67_podOffset;
+    }
+    if (originType == 2u)
+    {
+        return (uv + _67_podOffset) - _67_spawnOffset;
+    }
+    return uv;
+}
+
+float2 rotate(float2 uv)
+{
+    return mul(float2x2(float2(cos(_67_rotation), -sin(_67_rotation)), float2(sin(_67_rotation), cos(_67_rotation))), uv);
+}
+
+float2 unpack2x16(uint value)
+{
+    return float2(float(value & 65535u), float((value >> uint(16)) & 65535u)) * 0.001000000047497451305389404296875f;
+}
+
+bool isStripe(uint effectFlags)
+{
+    return effectFlags == 5u;
+}
+
+bool isEuclidian(uint effectFlags)
+{
+    return (effectFlags == 1u) || (effectFlags == 3u);
+}
+
+bool isOutside(uint effectFlags)
+{
+    return ((effectFlags == 3u) || (effectFlags == 4u)) || (effectFlags == 5u);
+}
+
+bool isEffect(uint effectFlags)
+{
+    return effectFlags >= 1u;
+}
+
+bool isTexture(uint effectFlags)
+{
+    return (effectFlags == 6u) || (effectFlags == 7u);
+}
+
+float2 remapUV(inout float2 uv, float2 uvShift, float2 uvSize)
+{
+    uv = mod(uv, 1.0f.xx);
+    uv = (uv * uvSize) + uvShift;
+    return uv;
+}
+
+float computeEffect(uint effectIndex, float2 baseUV)
+{
+    uint effectFlags = _67_effectData[effectIndex].flags & 63u;
+    uint effectOriginType = (_67_effectData[effectIndex].flags >> uint(12)) & 15u;
+    uint param = _67_effectData[effectIndex].radius;
+    float2 effectRadiusUnpacked = unpack2x16(param);
+    float effectRadiusMin = min(effectRadiusUnpacked.x, effectRadiusUnpacked.y);
+    float effectRadiusMax = max(effectRadiusUnpacked.x, effectRadiusUnpacked.y);
+    float2 param_1 = baseUV;
+    uint param_2 = effectOriginType;
+    float2 effectUV = shiftOrigin(param_1, param_2) + _67_effectData[effectIndex].shift;
+    uint param_3 = effectFlags;
+    float _314;
+    if (isStripe(param_3))
+    {
+        _314 = effectUV.y;
+    }
+    else
+    {
+        _314 = effectUV.x;
+    }
+    effectUV.x = _314;
+    uint param_4 = effectFlags;
+    float _328;
+    if (isEuclidian(param_4))
+    {
+        _328 = (length(effectUV) - effectRadiusMin) / (effectRadiusMax - effectRadiusMin);
+    }
+    else
+    {
+        _328 = max((abs(effectUV.x) - effectRadiusMin) / (effectRadiusMax - effectRadiusMin), (abs(effectUV.y) - effectRadiusMin) / (effectRadiusMax - effectRadiusMin));
+    }
+    float effectDistance = _328;
+    effectDistance = clamp(effectDistance, 0.0f, 1.0f);
+    float localEffect = min(1.0f, effectDistance);
+    uint param_5 = effectFlags;
+    if (isOutside(param_5))
+    {
+        localEffect = 1.0f - localEffect;
+    }
+    uint param_6 = effectFlags;
+    if (!isEffect(param_6))
+    {
+        localEffect = 1.0f;
+    }
+    uint param_7 = effectFlags;
+    if (isTexture(param_7))
+    {
+        float2 effectTextureUV = (effectUV / effectRadiusMax.xx) + 0.5f.xx;
+        bool _394 = effectTextureUV.x >= 0.0f;
+        bool _400;
+        if (_394)
+        {
+            _400 = effectTextureUV.y >= 0.0f;
+        }
+        else
+        {
+            _400 = _394;
+        }
+        bool _406;
+        if (_400)
+        {
+            _406 = effectTextureUV.x < 1.0f;
+        }
+        else
+        {
+            _406 = _400;
+        }
+        bool _412;
+        if (_406)
+        {
+            _412 = effectTextureUV.y < 1.0f;
+        }
+        else
+        {
+            _412 = _406;
+        }
+        bool showTexture = _412;
+        float2 param_8 = effectTextureUV;
+        float2 param_9 = _67_effectMaskUVShift;
+        float2 param_10 = _67_effectMaskUVSize;
+        float2 _423 = remapUV(param_8, param_9, param_10);
+        effectTextureUV = _423;
+        float4 maskTex = cloudLayerEffectMask.Sample(_cloudLayerEffectMask_sampler, effectTextureUV);
+        float _435;
+        if (showTexture)
+        {
+            _435 = maskTex.x;
+        }
+        else
+        {
+            _435 = float(effectFlags == 7u);
+        }
+        localEffect = _435;
+    }
+    return localEffect;
+}
+
+bool isAdvancedOpacityMask()
+{
+    return maskAdvFlag != 0u;
+}
+
+bool isQuadTex()
+{
+    return quadTexFlag != 0u;
+}
+
+float2 randomQuad(float2 uv)
+{
+    float2 rand = floor(uv);
+    rand = (((float2(0.910000026226043701171875f, 0.23000000417232513427734375f) * log(1.0f.xx + (rand * rand))) - (float2(0.17000000178813934326171875f, 0.3499999940395355224609375f) * rand.yx)) + (float2(0.23000000417232513427734375f, 0.910000026226043701171875f) * log(1.0f.xx + (rand.yx * rand.yx)))) - (float2(0.3499999940395355224609375f, 0.17000000178813934326171875f) * rand);
+    rand = floor((rand - floor(rand)) * 2.0f) * 0.5f;
+    return ((uv - floor(uv)) * 0.5f) + rand;
+}
+
+void frag_main()
+{
+    maskAdvFlag = (_67_flags & 128u) >> uint(7);
+    quadTexFlag = (_67_flags & 64u) >> uint(6);
+    textureOriginType = (_67_flags >> uint(8)) & 15u;
+    float2 samplingScale = _67_resolution / _67_texSize;
+    float2 baseUV = ((((vUV - 0.5f.xx) * samplingScale) / (32.0f * _67_zoom).xx) * 32.0f) * 0.5f;
+    float2 param = baseUV;
+    uint param_1 = textureOriginType;
+    float2 param_2 = shiftOrigin(param, param_1);
+    float2 textureUV = rotate(param_2);
+    textureUV -= _67_distanceTravelled;
+    textureUV -= _67_cloudOffset;
+    uint param_3 = 0u;
+    float2 param_4 = baseUV;
+    uint param_5 = 1u;
+    float2 param_6 = baseUV;
+    float localEffect = min(computeEffect(param_3, param_4), computeEffect(param_5, param_6));
+    float opacityBonus = isAdvancedOpacityMask() ? localEffect : 1.0f;
+    float intensityMultiplier = isAdvancedOpacityMask() ? 1.0f : localEffect;
+    float2 _509;
+    if (isQuadTex())
+    {
+        float2 param_7 = textureUV;
+        _509 = randomQuad(param_7);
+    }
+    else
+    {
+        _509 = textureUV;
+    }
+    float2 texUVnorm = _509;
+    float2 param_8 = texUVnorm;
+    float2 param_9 = _67_textureMaskUVShift;
+    float2 param_10 = _67_textureMaskUVSize;
+    float2 _528 = remapUV(param_8, param_9, param_10);
+    float2 maskUV = _528;
+    float2 param_11 = texUVnorm;
+    float2 param_12 = _67_textureUVShift;
+    float2 param_13 = _67_textureUVSize;
+    float2 _538 = remapUV(param_11, param_12, param_13);
+    float2 texUV = _538;
+    float4 cloudMasks = cloudLayerTextureMask.Sample(_cloudLayerTextureMask_sampler, maskUV);
+    float cloudIntensity = clamp((2.0f * ((_67_opacity + opacityBonus) - 1.0f)) - cloudMasks.x, 0.0f, 1.0f) * intensityMultiplier;
+    float4 cloudColor = cloudLayerTexture.Sample(_cloudLayerTexture_sampler, texUV);
+    fragColor = cloudColor * clamp(cloudIntensity, 0.0f, 1.0f);
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    vUV = stage_input.vUV;
+    vColor = stage_input.vColor;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.fragColor = fragColor;
+    return stage_output;
+}

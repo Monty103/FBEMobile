@@ -1,0 +1,129 @@
+cbuffer fsConstants : register(b0)
+{
+    float2 _71_invLeafTexSize : packoffset(c0);
+    float2 _71_strength : packoffset(c0.z);
+    float2 _71_distort : packoffset(c1);
+    float2 _71_speed : packoffset(c1.z);
+    float _71_time : packoffset(c2);
+    float _71_inverseExpectedUVDerivative : packoffset(c2.y);
+    uint _71_debug : packoffset(c2.z);
+};
+
+Texture2D<float4> texDistortion : register(t2);
+SamplerState _texDistortion_sampler : register(s2);
+Texture2D<float4> tex : register(t0);
+SamplerState _tex_sampler : register(s0);
+
+static float4 vTint;
+static float2 vUVTexture;
+static float2 vUVDistortion;
+static float4 fragColor;
+static float vColorGreyModifier;
+static float4 lightColor;
+static uint vExtra;
+
+struct SPIRV_Cross_Input
+{
+    float4 vTint : TEXCOORD0;
+    float2 vUVTexture : TEXCOORD1;
+    float2 vUVDistortion : TEXCOORD2;
+    nointerpolation uint vExtra : TEXCOORD3;
+    nointerpolation float vColorGreyModifier : TEXCOORD4;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 fragColor : SV_Target0;
+    float4 lightColor : SV_Target1;
+};
+
+uint2 spvTextureSize(Texture2D<float4> Tex, uint Level, out uint Param)
+{
+    uint2 ret;
+    Tex.GetDimensions(Level, ret.x, ret.y, Param);
+    return ret;
+}
+
+float2 distortLocalUV(float2 localUV, float2 offset, int2 atlasSizePixels)
+{
+    float localTime = _71_time + (((vTint.x + vTint.y) + vTint.z) * 5.0f);
+    float2 distortion = float2(offset.x * sin((offset.y * _71_distort.x) + (localTime * _71_speed.x)), offset.x * cos((offset.y * _71_distort.y) + (localTime * _71_speed.y)));
+    float2 localPixelXY = localUV * float2(atlasSizePixels);
+    distortion *= (ddx(localPixelXY.x) * _71_inverseExpectedUVDerivative);
+    return (floor(localPixelXY) + (distortion * _71_strength)) * _71_invLeafTexSize;
+}
+
+float4 getLightColor(float4 color, uint extra)
+{
+    float4 _37;
+    if ((extra & 48u) != 0u)
+    {
+        _37 = float4(color.xyz, 0.0f);
+    }
+    else
+    {
+        _37 = float4(0.0f, 0.0f, 0.0f, color.w);
+    }
+    return _37;
+}
+
+float4 getFragColor(float4 color, uint extra)
+{
+    bool4 _64 = ((extra & 16u) != 0u).xxxx;
+    return float4(_64.x ? 0.0f.xxxx.x : color.x, _64.y ? 0.0f.xxxx.y : color.y, _64.z ? 0.0f.xxxx.z : color.z, _64.w ? 0.0f.xxxx.w : color.w);
+}
+
+void frag_main()
+{
+    float2 localUV = vUVTexture;
+    float2 distortion = 0.0f.xx;
+    if (any(bool2(vUVDistortion.x != (-1.0f).xx.x, vUVDistortion.y != (-1.0f).xx.y)))
+    {
+        uint _178_dummy_parameter;
+        float2 param = localUV;
+        float2 param_1 = texDistortion.Sample(_texDistortion_sampler, vUVDistortion).xy;
+        int2 param_2 = int2(spvTextureSize(tex, uint(0), _178_dummy_parameter));
+        localUV = distortLocalUV(param, param_1, param_2);
+    }
+    else
+    {
+        uint _189_dummy_parameter;
+        localUV = floor(localUV * float2(int2(spvTextureSize(tex, uint(0), _189_dummy_parameter)))) * _71_invLeafTexSize;
+    }
+    fragColor = tex.Sample(_tex_sampler, localUV);
+    float alpha = fragColor.w;
+    if (alpha <= 0.0f)
+    {
+        discard;
+    }
+    else
+    {
+        float3 grayscale = ((fragColor.xxx + fragColor.yyy) + fragColor.zzz) / 4.0f.xxx;
+        float4 _226 = fragColor;
+        float3 _231 = lerp(grayscale, _226.xyz, vColorGreyModifier.xxx);
+        fragColor.x = _231.x;
+        fragColor.y = _231.y;
+        fragColor.z = _231.z;
+        fragColor *= vTint;
+    }
+    float4 param_3 = fragColor;
+    uint param_4 = vExtra;
+    lightColor = getLightColor(param_3, param_4);
+    float4 param_5 = fragColor;
+    uint param_6 = vExtra;
+    fragColor = getFragColor(param_5, param_6);
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    vTint = stage_input.vTint;
+    vUVTexture = stage_input.vUVTexture;
+    vUVDistortion = stage_input.vUVDistortion;
+    vColorGreyModifier = stage_input.vColorGreyModifier;
+    vExtra = stage_input.vExtra;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.fragColor = fragColor;
+    stage_output.lightColor = lightColor;
+    return stage_output;
+}

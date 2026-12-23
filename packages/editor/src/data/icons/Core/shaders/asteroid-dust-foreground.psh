@@ -1,0 +1,136 @@
+cbuffer SpaceDustConstants : register(b0)
+{
+    float2 _32_letfTopMapPosition : packoffset(c0);
+    float2 _32_pixelShift : packoffset(c0.z);
+    float2 _32_backgroundCenter : packoffset(c1);
+    float2 _32_platformOffset : packoffset(c1.z);
+    float2 _32_resolution : packoffset(c2);
+    float _32_zoom : packoffset(c2.z);
+    float _32_daytimeAlpha : packoffset(c2.w);
+    float _32_time : packoffset(c3);
+    float _32_animationSpeed : packoffset(c3.y);
+    float _32_platformSpeed : packoffset(c3.z);
+    float _32_maxPlatformSpeedEstimate : packoffset(c3.w);
+};
+
+Texture2D<float4> noiseTexture : register(t0);
+SamplerState _noiseTexture_sampler : register(s0);
+
+static float2 vUV;
+static float4 fragColor;
+
+struct SPIRV_Cross_Input
+{
+    float2 vUV : TEXCOORD0;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 fragColor : SV_Target0;
+};
+
+float2 panningUV2(float2 uv, float speedX, float speedY, float time1)
+{
+    float2 uvDist = uv;
+    uvDist.x -= ((_32_time / 1000.0f) * speedX);
+    uvDist.y -= (time1 / 10.0f);
+    return frac(uvDist);
+}
+
+float histogramSelect(float image, float position, float range)
+{
+    return 1.0f + (min(image - position, position - image) / range);
+}
+
+float histogramScan(float image, float position)
+{
+    return clamp(image - (1.0f - position), 0.0f, 1.0f);
+}
+
+void frag_main()
+{
+    float2 mapPosition = (_32_letfTopMapPosition + ((vUV * _32_resolution) / (32.0f * _32_zoom).xx)) * 32.0f;
+    mapPosition += _32_platformOffset;
+    float2 uv = mapPosition / 1536.0f.xx;
+    uv /= 5.0f.xx;
+    float maxSpeed = _32_maxPlatformSpeedEstimate;
+    float2 platformOffset1 = _32_platformOffset / 3.0f.xx;
+    float normalizedSpeed = _32_platformSpeed;
+    float trueTime = 1.0f / (normalizedSpeed / (1.0f - _32_platformOffset.y));
+    platformOffset1 = float2(platformOffset1.x, platformOffset1.y - (_32_time / 1000.0f));
+    float speckSpeed = _32_platformOffset.y / 0.5f;
+    float speedAsPercent = clamp(normalizedSpeed / maxSpeed, 0.0f, 1.0f);
+    float fadePeriod = 2.0f;
+    float2 closeUV = uv * 4.0f;
+    float2 midUV = (uv * 4.0f) / 0.5f.xx;
+    float2 closeUVDust = uv;
+    float2 midUVDust = uv / 0.5f.xx;
+    float2 closeUVDx = ddx(closeUV);
+    float2 closeUVDy = ddy(closeUV);
+    float2 midUVDx = ddx(midUV);
+    float2 midUVDy = ddy(midUV);
+    float2 closeUVDustDx = ddx(closeUVDust);
+    float2 closeUVDustDy = ddy(closeUVDust);
+    float2 midUVDustDx = ddx(midUVDust);
+    float2 midUVDustDy = ddy(midUVDust);
+    float2 param = midUV;
+    float param_1 = 0.0f;
+    float param_2 = speckSpeed * 0.5f;
+    float param_3 = (-platformOffset1.y) * 4.0f;
+    midUV = panningUV2(param, param_1, param_2, param_3);
+    float2 param_4 = closeUV;
+    float param_5 = 0.0f;
+    float param_6 = speckSpeed;
+    float param_7 = (-platformOffset1.y) * 4.0f;
+    float2 panningCloseUV = panningUV2(param_4, param_5, param_6, param_7);
+    closeUV = panningCloseUV;
+    float2 param_8 = midUVDust;
+    float param_9 = 0.0f;
+    float param_10 = normalizedSpeed * 0.5f;
+    float param_11 = -platformOffset1.y;
+    midUVDust = panningUV2(param_8, param_9, param_10, param_11);
+    float2 param_12 = closeUVDust;
+    float param_13 = 0.0f;
+    float param_14 = normalizedSpeed;
+    float param_15 = -platformOffset1.y;
+    closeUVDust = panningUV2(param_12, param_13, param_14, param_15);
+    float speckMask = noiseTexture.SampleGrad(_noiseTexture_sampler, closeUV, closeUVDx, closeUVDy).w;
+    float fadeMask = sin(platformOffset1.y / 2.0f);
+    float fadeTime = (fadeMask + 4.0f) / 8.0f;
+    float param_16 = speckMask;
+    float param_17 = fadeTime;
+    float param_18 = 0.0500000007450580596923828125f;
+    float randomSpeckMask = clamp(histogramSelect(param_16, param_17, param_18), 0.0f, 1.0f);
+    float param_19 = speckMask;
+    float param_20 = fadeTime;
+    float param_21 = 0.0500000007450580596923828125f;
+    float randomSpeckMask3 = clamp(histogramSelect(param_19, param_20, param_21), 0.0f, 1.0f);
+    float closeDust = noiseTexture.SampleGrad(_noiseTexture_sampler, closeUVDust, closeUVDustDx, closeUVDustDy).x * 0.5f;
+    float midDust = noiseTexture.SampleGrad(_noiseTexture_sampler, midUVDust, midUVDustDx, midUVDustDy).x * 0.20000000298023223876953125f;
+    float param_22 = pow(noiseTexture.SampleGrad(_noiseTexture_sampler, closeUV, closeUVDx, closeUVDy).y, 0.4544999897480010986328125f);
+    float param_23 = speedAsPercent;
+    float closeTrail = clamp(histogramScan(param_22, param_23), 0.0f, 1.0f);
+    float param_24 = pow(noiseTexture.SampleGrad(_noiseTexture_sampler, midUV, midUVDx, midUVDy).y, 0.4544999897480010986328125f);
+    float param_25 = speedAsPercent * 0.75f;
+    float midTrail = histogramScan(param_24, param_25);
+    float closeSpeck = noiseTexture.SampleGrad(_noiseTexture_sampler, closeUV, closeUVDx, closeUVDy).z;
+    float midSpeck = noiseTexture.SampleGrad(_noiseTexture_sampler, midUV, midUVDx, midUVDy).z;
+    float3 mixDust = pow(clamp(lerp(closeDust.xxx * float3(0.968599975109100341796875f, 0.917599976062774658203125f, 0.749000012874603271484375f), midDust.xxx * float3(1.0f, 1.0f, 0.89999997615814208984375f), 0.5f.xxx), 0.0f.xxx, 1.0f.xxx), 0.681749999523162841796875f.xxx);
+    mixDust *= ((float3(0.85490000247955322265625f, 0.8471000194549560546875f, 0.81959998607635498046875f) * min(_32_zoom / 2.0f, 0.5f)) * 3.0f);
+    float3 mixSpeck = (closeSpeck.xxx * float3(0.4783999919891357421875f, 0.46270000934600830078125f, 0.43529999256134033203125f)) * (0.5f + (speedAsPercent * 0.5f));
+    mixSpeck = clamp(lerp(mixSpeck, mixSpeck + (closeTrail.xxx * float3(0.894100010395050048828125f, 0.858799993991851806640625f, 0.780399978160858154296875f)), 1.0f.xxx) * randomSpeckMask.xxx, 0.0f.xxx, 1.0f.xxx) * 0.5f;
+    float3 mixFarSpeck = (midSpeck.xxx * float3(0.4941000044345855712890625f, 0.474500000476837158203125f, 0.4471000134944915771484375f)) * (0.5f + (speedAsPercent * 0.5f));
+    mixFarSpeck = clamp(lerp(mixFarSpeck, mixFarSpeck + (midTrail.xxx * 1.0f.xxx), 1.0f.xxx) * randomSpeckMask3.xxx, 0.0f.xxx, 1.0f.xxx) * 0.5f;
+    fragColor = pow(float4((((mixSpeck + mixFarSpeck) * 2.0f) + mixDust) * clamp(_32_zoom * 2.0f, 0.300000011920928955078125f, 0.800000011920928955078125f), (clamp(mixSpeck + mixFarSpeck, 0.0f.xxx, 1.0f.xxx) + (mixDust * 2.0f)).x), 1.0f.xxxx);
+    fragColor *= clamp(((1.0f - _32_zoom) * 2.0f) + 0.300000011920928955078125f, 0.300000011920928955078125f, 1.0f);
+    fragColor *= _32_daytimeAlpha;
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    vUV = stage_input.vUV;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.fragColor = fragColor;
+    return stage_output;
+}

@@ -1,0 +1,235 @@
+cbuffer fsConstants : register(b0)
+{
+    float2 _162_invLeafTexSize : packoffset(c0);
+    float2 _162_strength : packoffset(c0.z);
+    float2 _162_distort : packoffset(c1);
+    float2 _162_speed : packoffset(c1.z);
+    float _162_time : packoffset(c2);
+    float _162_inverseExpectedUVDerivative : packoffset(c2.y);
+    uint _162_debug : packoffset(c2.z);
+};
+
+Texture2D<float4> texWarpGrowth : register(t2);
+SamplerState _texWarpGrowth_sampler : register(s2);
+Texture2D<float4> texWarpTrunk : register(t3);
+SamplerState _texWarpTrunk_sampler : register(s3);
+Texture2D<float4> texWarpHarvest : register(t5);
+SamplerState _texWarpHarvest_sampler : register(s5);
+Texture2D<float4> tex : register(t0);
+SamplerState _tex_sampler : register(s0);
+Texture2D<float4> texDistortion : register(t9);
+SamplerState _texDistortion_sampler : register(s9);
+Texture2D<float4> texAlphaHarvest : register(t8);
+SamplerState _texAlphaHarvest_sampler : register(s8);
+Texture2D<float4> texAlphaTrunk : register(t6);
+SamplerState _texAlphaTrunk_sampler : register(s6);
+
+static float4 spriteAlphaWarpQuad;
+static float4 vTint;
+static uint vExtra;
+static float progress;
+static float2 vUVGrowth;
+static float2 vUVSprite;
+static float4 spriteTrunkWarpQuad;
+static float4 spriteHarvestWarpQuad;
+static float4 spriteColorQuad;
+static float4 spriteDistortionQuad;
+static float4 fragColor;
+static float vColorGreyModifier;
+static float4 lightColor;
+
+struct SPIRV_Cross_Input
+{
+    float4 vTint : TEXCOORD0;
+    float2 vUVSprite : TEXCOORD1;
+    float2 vUVGrowth : TEXCOORD2;
+    nointerpolation float4 spriteTrunkWarpQuad : TEXCOORD3;
+    nointerpolation float4 spriteHarvestWarpQuad : TEXCOORD4;
+    nointerpolation float4 spriteDistortionQuad : TEXCOORD5;
+    nointerpolation float4 spriteAlphaWarpQuad : TEXCOORD6;
+    nointerpolation float4 spriteColorQuad : TEXCOORD7;
+    nointerpolation float progress : TEXCOORD8;
+    nointerpolation uint vExtra : TEXCOORD9;
+    nointerpolation float vColorGreyModifier : TEXCOORD10;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 fragColor : SV_Target0;
+    float4 lightColor : SV_Target1;
+};
+
+uint2 spvTextureSize(Texture2D<float4> Tex, uint Level, out uint Param)
+{
+    uint2 ret;
+    Tex.GetDimensions(Level, ret.x, ret.y, Param);
+    return ret;
+}
+
+float reframeCurve(float curveValue)
+{
+    return 1.0f - clamp((1.0f - curveValue) * 1.11099994182586669921875f, 0.0f, 1.0f);
+}
+
+float2 verticallyFlipUV(float2 uv)
+{
+    return float2(uv.x, 1.0f - uv.y);
+}
+
+float2 mapUVToRegion(float2 normalizedUV, float4 region)
+{
+    return region.xy + (normalizedUV * region.zw);
+}
+
+float2 distortLocalUV(float2 localUV, float2 offset, int2 atlasSizePixels)
+{
+    float localTime = _162_time + (((vTint.x + vTint.y) + vTint.z) * 5.0f);
+    float2 distortion = float2(offset.x * sin((offset.y * _162_distort.x) + (localTime * _162_speed.x)), offset.x * cos((offset.y * _162_distort.y) + (localTime * _162_speed.y)));
+    float2 localPixelXY = localUV * float2(atlasSizePixels);
+    distortion *= (ddx(localPixelXY.x) * _162_inverseExpectedUVDerivative);
+    return (floor(localPixelXY) + (distortion * _162_strength)) * _162_invLeafTexSize;
+}
+
+float4 warpGrowingPlantAlpha(inout float4 color, Texture2D<float4> texAlpha, SamplerState _texAlpha_sampler, float2 normalizedUV, float growthProgress)
+{
+    float2 param = normalizedUV;
+    float4 param_1 = spriteAlphaWarpQuad;
+    float alphaWarp = texAlpha.Sample(_texAlpha_sampler, mapUVToRegion(param, param_1)).x;
+    float oldAlpha = color.w;
+    color.w = max(oldAlpha - clamp(100.0f * (growthProgress - alphaWarp), 0.0f, 1.0f), 0.0f);
+    float _143 = color.w;
+    float4 _146 = color;
+    float3 _148 = _146.xyz * (_143 / oldAlpha);
+    color.x = _148.x;
+    color.y = _148.y;
+    color.z = _148.z;
+    return color;
+}
+
+float4 getLightColor(float4 color, uint extra)
+{
+    float4 _61;
+    if ((extra & 48u) != 0u)
+    {
+        _61 = float4(color.xyz, 0.0f);
+    }
+    else
+    {
+        _61 = float4(0.0f, 0.0f, 0.0f, color.w);
+    }
+    return _61;
+}
+
+float4 getFragColor(float4 color, uint extra)
+{
+    bool4 _87 = ((extra & 16u) != 0u).xxxx;
+    return float4(_87.x ? 0.0f.xxxx.x : color.x, _87.y ? 0.0f.xxxx.y : color.y, _87.z ? 0.0f.xxxx.z : color.z, _87.w ? 0.0f.xxxx.w : color.w);
+}
+
+void frag_main()
+{
+    uint warpedPart = (vExtra >> uint(8)) & 3u;
+    float progressCurveRG = 2.0f * pow(progress, 2.5468719005584716796875f);
+    float progressCurveB = pow(progress, 4.061870098114013671875f);
+    float2 growthWarp = texWarpGrowth.Sample(_texWarpGrowth_sampler, vUVGrowth).xy;
+    float param = progressCurveRG;
+    float2 growthWarpLinear = float2((growthWarp.x - 0.5f) * reframeCurve(param), 0.0f);
+    float param_1 = progressCurveB;
+    float2 growthWarpQuadratic = ((vUVSprite - float2(0.300000011920928955078125f, 0.20000000298023223876953125f)) * pow(growthWarp.y * reframeCurve(param_1), 2.0f)) * 1000.0f;
+    float2 trunkWarpUV = clamp((growthWarpLinear + growthWarpQuadratic) + vUVSprite, 0.0f.xx, 1.0f.xx);
+    float2 param_2 = trunkWarpUV;
+    float2 param_3 = verticallyFlipUV(param_2);
+    float4 param_4 = spriteTrunkWarpQuad;
+    float2 trunkWarp = texWarpTrunk.Sample(_texWarpTrunk_sampler, mapUVToRegion(param_3, param_4)).xy;
+    float2 trunkWarpLinear = (trunkWarp - 0.5f.xx) * progressCurveRG;
+    float2 trunkUV = clamp((trunkWarpLinear + growthWarpQuadratic) + trunkWarpUV, 0.0f.xx, 1.0f.xx);
+    float2 normalizedUV;
+    if (warpedPart == 1u)
+    {
+        float2 param_5 = trunkUV;
+        float2 param_6 = verticallyFlipUV(param_5);
+        float4 param_7 = spriteHarvestWarpQuad;
+        float2 harvestWarp = texWarpHarvest.Sample(_texWarpHarvest_sampler, mapUVToRegion(param_6, param_7)).xy;
+        float2 harvestWarpLinear = (harvestWarp - 0.5f.xx) * progressCurveRG;
+        float2 harvestUV = clamp(trunkUV + harvestWarpLinear, 0.0f.xx, 1.0f.xx);
+        float2 param_8 = harvestUV;
+        normalizedUV = verticallyFlipUV(param_8);
+    }
+    else
+    {
+        float2 param_9 = trunkUV;
+        normalizedUV = verticallyFlipUV(param_9);
+    }
+    float2 param_10 = normalizedUV;
+    float4 param_11 = spriteColorQuad;
+    float2 colorUV = mapUVToRegion(param_10, param_11);
+    if (warpedPart == 1u)
+    {
+        uint _384_dummy_parameter;
+        int2 texSize = int2(spvTextureSize(tex, uint(0), _384_dummy_parameter));
+        float2 param_12 = normalizedUV;
+        float4 param_13 = spriteDistortionQuad;
+        float4 offset = texDistortion.Sample(_texDistortion_sampler, mapUVToRegion(param_12, param_13));
+        float2 param_14 = colorUV;
+        float2 param_15 = offset.xy;
+        int2 param_16 = texSize;
+        colorUV = distortLocalUV(param_14, param_15, param_16);
+    }
+    float4 sampledPixel = tex.Sample(_tex_sampler, colorUV);
+    if (sampledPixel.w < 0.100000001490116119384765625f)
+    {
+        discard;
+    }
+    else
+    {
+        if (warpedPart == 1u)
+        {
+            float4 param_17 = sampledPixel;
+            float2 param_18 = normalizedUV;
+            float param_19 = progress;
+            float4 _429 = warpGrowingPlantAlpha(param_17, texAlphaHarvest, _texAlphaHarvest_sampler, param_18, param_19);
+            fragColor = _429;
+            float grayscale = ((fragColor.x + fragColor.y) + fragColor.z) / 4.0f;
+            float4 _444 = fragColor;
+            float3 _449 = lerp(grayscale.xxx, _444.xyz, vColorGreyModifier.xxx);
+            fragColor.x = _449.x;
+            fragColor.y = _449.y;
+            fragColor.z = _449.z;
+        }
+        else
+        {
+            float4 param_20 = sampledPixel;
+            float2 param_21 = normalizedUV;
+            float param_22 = progress;
+            float4 _464 = warpGrowingPlantAlpha(param_20, texAlphaTrunk, _texAlphaTrunk_sampler, param_21, param_22);
+            fragColor = _464;
+        }
+    }
+    fragColor *= vTint;
+    float4 param_23 = fragColor;
+    uint param_24 = vExtra;
+    lightColor = getLightColor(param_23, param_24);
+    float4 param_25 = fragColor;
+    uint param_26 = vExtra;
+    fragColor = getFragColor(param_25, param_26);
+}
+
+SPIRV_Cross_Output main(SPIRV_Cross_Input stage_input)
+{
+    spriteAlphaWarpQuad = stage_input.spriteAlphaWarpQuad;
+    vTint = stage_input.vTint;
+    vExtra = stage_input.vExtra;
+    progress = stage_input.progress;
+    vUVGrowth = stage_input.vUVGrowth;
+    vUVSprite = stage_input.vUVSprite;
+    spriteTrunkWarpQuad = stage_input.spriteTrunkWarpQuad;
+    spriteHarvestWarpQuad = stage_input.spriteHarvestWarpQuad;
+    spriteColorQuad = stage_input.spriteColorQuad;
+    spriteDistortionQuad = stage_input.spriteDistortionQuad;
+    vColorGreyModifier = stage_input.vColorGreyModifier;
+    frag_main();
+    SPIRV_Cross_Output stage_output;
+    stage_output.fragColor = fragColor;
+    stage_output.lightColor = lightColor;
+    return stage_output;
+}
