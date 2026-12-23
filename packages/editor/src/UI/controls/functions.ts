@@ -217,6 +217,7 @@ function CreateIcon(
             FD.fluids[itemName] ||
             FD.recipes[itemName] ||
             FD.signals[itemName] ||
+            FD.qualities[itemName] ||
             // inventory group icon is not present in FD.items
             FD.inventoryLayout.find(g => g.name === itemName)
     )

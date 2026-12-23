@@ -3,7 +3,13 @@
 `load_prototypes.py` runs Factorio's data stage (the Lua prototype files that Wube publishes at
 https://github.com/wube/factorio-data, for 2.1 with Quality and Space Age) and writes `data.raw`
 as JSON. Graphics and sounds are not in factorio-data; the loader skips them (missing graphics
-files are replaced by empty stand-ins, so the prototype files still run).
+files are replaced by empty stand-ins, so the prototype files still run). Given the game's
+graphics folder as a 4th argument, it also reads the sprite sizes Space Age keeps in `.lua` files
+next to its images, so the sprite definitions are complete.
+
+The loader runs the game's code in standard Lua, whose `pairs` order is random. Factorio's Lua
+has a fixed order, and the recycler relies on it (it adds recipes while it loops over them), so
+the loader replaces `pairs` with one that goes over sorted keys: every run gives the same data.
 
 `convert.py` turns that into the data the editor merges over the base game data from
 fbe.teoxoy.com: `packages/editor/src/data/gamedata.json`.
@@ -16,6 +22,23 @@ curl -o data.json https://fbe.teoxoy.com/data/data.json
 .venv/bin/python scripts/gamedata/load_prototypes.py /path/to/factorio-data defines.json raw.json
 .venv/bin/python scripts/gamedata/convert.py raw.json data.json packages/editor/src/data/gamedata.json
 ```
+
+### Icon images
+
+`import_graphics.py` copies the icon images listed in `icon-sources.json` (written by
+`convert.py`) from the game's graphics into `packages/editor/src/data/icons/`, as 64×64 PNGs
+(game icon files also hold smaller copies; only the icon itself is kept). The graphics folder
+has one folder per mod, like the game's `data` folder: `core`, `quality`, `space-age`... (any
+letter case, with or without the `graphics` folder level).
+
+```sh
+.venv/bin/pip install pillow
+.venv/bin/python scripts/gamedata/import_graphics.py /path/to/graphics
+.venv/bin/python scripts/gamedata/convert.py raw.json data.json packages/editor/src/data/gamedata.json
+```
+
+The last step only updates `missing-icons.md`. With all mods but `base`, one icon is left:
+`quality-normal.png` (the base game's), drawn as a grey diamond.
 
 `defines.json` is the `defines` table of the game (the `defines` key of the editor's `data.json`).
 `load_prototypes.py` may report an error for `space-age/prototypes/ambient-sounds.lua` (sounds

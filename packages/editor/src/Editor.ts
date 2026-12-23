@@ -417,7 +417,9 @@ export class Editor {
 
     private async renderIcon(name: string, size: number): Promise<string> {
         const iconName =
-            FD.items[name] || FD.fluids[name] || FD.recipes[name] ? name : Entity.getItemName(name)
+            FD.items[name] || FD.fluids[name] || FD.recipes[name] || FD.qualities[name]
+                ? name
+                : Entity.getItemName(name)
         const icon = F.CreateIcon(iconName, size, false)
         // Textures load in the background: wait for them
         const sprites: Sprite[] = []

@@ -868,6 +868,11 @@ body.m-dialog-open .m-context.m-visible {
     flex-wrap: wrap;
     gap: 6px;
 }
+.m-quality-icon {
+    flex: none;
+    margin-right: 6px;
+    vertical-align: middle;
+}
 .m-quality-dot {
     display: inline-block;
     width: 10px;

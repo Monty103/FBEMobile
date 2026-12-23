@@ -24,6 +24,8 @@ ICON = '__fbe__/icon/{}'
 HERE = os.path.dirname(os.path.abspath(__file__))
 ICON_DIR = os.path.join(HERE, '..', '..', 'packages', 'editor', 'src', 'data', 'icons')
 MISSING_LIST = os.path.join(HERE, 'missing-icons.md')
+# The game file of each __fbe__/icon/ file (for import_graphics.py)
+ICON_SOURCES = os.path.join(HERE, 'icon-sources.json')
 
 # Space Age buildings that can be in a blueprint. Vehicles, robots, plants and the platform hub
 # can't; elevated rails are drawn by the editor from its own dummy entities.
@@ -156,9 +158,14 @@ def main(raw_path, fbe_path, out_path):
                         if any('stack_size' in p for p in v.values()) and t != 'space-platform-starter-pack')
     all_items = {n: p for t in item_types for n, p in raw[t].items()}
 
+    icon_sources = {}
+
     def file_of(f):
         """A game icon file, or the editor's name for it if fbe.teoxoy.com doesn't have it"""
-        return f if f in available else ICON.format(f.rsplit('/', 1)[-1])
+        if f in available:
+            return f
+        icon_sources[f.rsplit('/', 1)[-1]] = f
+        return ICON.format(f.rsplit('/', 1)[-1])
 
     def icon_of(p, fallback):
         """Icon fields of a prototype: its own if fbe.teoxoy.com has the files, else the base
@@ -397,6 +404,9 @@ def main(raw_path, fbe_path, out_path):
                     used_by.setdefault(f, set()).add((kind, n, 'fbe_icon_fallback' in x))
     placeholder_icons.update(used_by)
     write_missing_list(used_by)
+    used_files = {f.rsplit('/', 1)[-1] for f in used_by}
+    json.dump({k: v for k, v in sorted(icon_sources.items()) if k in used_files},
+              open(ICON_SOURCES, 'w'), indent=1)
 
     out = {
         'version': src['version'],

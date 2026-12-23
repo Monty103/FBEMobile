@@ -316,7 +316,8 @@ export function initMobileUI(
                         return (
                             `<button type="button" role="radio" aria-checked="${on}" class="m-chip${on ? ' m-active' : ''}" ` +
                             `data-quality-part="${part}" data-quality="${escapeHtml(q.name)}" style="--q: rgb(${r},${g},${b})">` +
-                            `<i class="m-quality-dot"></i>${escapeHtml(q.label)}</button>`
+                            `<img class="m-quality-icon" data-icon="${escapeHtml(q.name)}" alt="" width="20" height="20" />` +
+                            `${escapeHtml(q.label)}</button>`
                         )
                     })
                     .join('') +
@@ -328,6 +329,16 @@ export function initMobileUI(
             row('modules', 'Modules') +
             row('recipe', 'Recipes') +
             `<p class="m-note">Recipe quality is the quality of the ingredients. Rates count the quality of machines, modules and beacons, and what quality modules make.</p>`
+        // The quality icons (a coloured diamond if there is no image)
+        for (const img of qualityBody.querySelectorAll<HTMLImageElement>('img[data-icon]')) {
+            editor.iconURL(img.dataset.icon).then(url => {
+                if (url) img.src = url
+                else
+                    img.replaceWith(
+                        Object.assign(document.createElement('i'), { className: 'm-quality-dot' })
+                    )
+            })
+        }
     }
     qualityBody.addEventListener('click', e => {
         const b = (e.target as HTMLElement).closest<HTMLElement>('[data-quality]')

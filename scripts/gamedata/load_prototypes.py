@@ -2,10 +2,15 @@
 Runs Factorio's data stage (the Lua prototype definitions that Wube publishes at
 https://github.com/wube/factorio-data) and writes data.raw as JSON.
 
-    python load_prototypes.py <factorio-data checkout> <defines.json> <out.json>
+    python load_prototypes.py <factorio-data checkout> <defines.json> <out.json> [<graphics>]
 
 Mods loaded, in the game's order: core, base, elevated-rails, quality, recycler, space-age.
 Graphics and sounds are only file names here; they are not part of factorio-data.
+
+<graphics> (optional) is a folder with the game's graphics, one folder per mod ("space-age",
+"core"..., any letter case, each the contents of the mod's graphics folder or with a "graphics"
+folder in it). Space Age reads the sizes of many sprites from .lua files next to the images;
+with this folder those are read, so the sprite definitions are complete.
 """
 import json
 import os
@@ -16,7 +21,19 @@ import lupa.lua52 as lupa
 MODS = ['core', 'base', 'elevated-rails', 'quality', 'recycler', 'space-age']
 
 
-def main(root: str, defines_path: str, out_path: str) -> None:
+def graphics_folders(graphics):
+    """Mod name -> the folder with its graphics (see the top of this file)"""
+    out = {}
+    for d in os.listdir(graphics) if graphics else []:
+        path = os.path.join(graphics, d)
+        if os.path.isdir(path):
+            g = os.path.join(path, 'graphics')
+            out[d.lower()] = g if os.path.isdir(g) else path
+    return out
+
+
+def main(root: str, defines_path: str, out_path: str, graphics: str = '') -> None:
+    gfx = graphics_folders(graphics)
     version = json.load(open(os.path.join(root, 'base', 'info.json')))['version']
     lua = lupa.LuaRuntime(unpack_returned_tuples=True)
     g = lua.globals()
@@ -36,6 +53,8 @@ def main(root: str, defines_path: str, out_path: str) -> None:
             if '/' not in rest:
                 rest = rest.replace('.', '/')
             candidates.append((mod, os.path.join(root, mod, rest)))
+            if rest.startswith('graphics/') and mod.lower() in gfx:
+                candidates.append((mod, os.path.join(gfx[mod.lower()], rest[len('graphics/'):])))
         else:
             rel = name.replace('.', '/') if '/' not in name else name
             candidates.append((current_mod, os.path.join(current_dir, rel)))
@@ -74,6 +93,37 @@ def main(root: str, defines_path: str, out_path: str) -> None:
             return "{" .. table.concat(parts, ", ") .. "}"
         end
         serpent = { block = dump, line = dump, dump = dump }
+
+        -- Factorio's Lua iterates tables in a fixed order, and its prototype code relies on it:
+        -- the recycler adds recipes to data.raw.recipe while it loops over it, which plain Lua
+        -- doesn't allow (some recipes would be skipped, differently on every run). This pairs
+        -- goes over a sorted copy of the keys, so it is the same on every run and tables can
+        -- change while it runs.
+        do
+            local raw_next, sort, rawget = next, table.sort, rawget
+            local function before(a, b)
+                local ta, tb = type(a), type(b)
+                if ta ~= tb then return ta < tb end
+                if ta == "number" or ta == "string" then return a < b end
+                return tostring(a) < tostring(b)
+            end
+            function pairs(t)
+                local mt = getmetatable(t)
+                if mt and mt.__pairs then return mt.__pairs(t) end
+                local keys, n = {}, 0
+                for k in raw_next, t do n = n + 1; keys[n] = k end
+                sort(keys, before)
+                local i = 0
+                return function()
+                    while i < n do
+                        i = i + 1
+                        local k = keys[i]
+                        local v = rawget(t, k)
+                        if v ~= nil then return k, v end
+                    end
+                end, t, nil
+            end
+        end
         log = function(...) end
         localised_print = function() end
         table_size = function(t) local n = 0 for _ in pairs(t) do n = n + 1 end return n end
@@ -202,7 +252,7 @@ def main(root: str, defines_path: str, out_path: str) -> None:
         print('  ' + e.replace(root + '/', ''), file=sys.stderr)
     print('missing globals:', ', '.join(missing[:40]), file=sys.stderr)
     raw = to_py(g.data.raw)
-    json.dump({'version': version, 'raw': raw}, open(out_path, 'w'))
+    json.dump({'version': version, 'raw': raw}, open(out_path, 'w'), sort_keys=True)
     print('types', len(raw), file=sys.stderr)
 
 
