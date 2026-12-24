@@ -6,7 +6,7 @@ the file name below in `packages/editor/src/data/icons/` and the editor uses it 
 else to do; run `convert.py` again to update this list). Square, 64×64 or larger; a game
 icon file with its smaller copies on the right (e.g. 120×64) works too.
 
-161 added, 1 needed, 0 optional.
+162 added, 0 needed, 0 optional.
 
 ## Needed
 
@@ -14,7 +14,6 @@ These show as a placeholder (coloured tile with initials) until the image is add
 
 | File | Used by |
 | ---- | ------- |
-| `quality-normal.png` | normal (quality) |
 
 ## Optional
 

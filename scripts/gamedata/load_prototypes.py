@@ -14,6 +14,7 @@ with this folder those are read, so the sprite definitions are complete.
 """
 import json
 import os
+import re
 import sys
 
 import lupa.lua52 as lupa
@@ -75,8 +76,11 @@ def main(root: str, defines_path: str, out_path: str, graphics: str = '') -> Non
     graphics_requires = set()
 
     def py_require(name, current_mod, current_dir):
-        if name.startswith('__') and '/graphics/' in name:
-            graphics_requires.add(name[:-4] if name.endswith('.lua') else name)
+        # (__mod__/graphics/x or __mod__.graphics.x)
+        m = re.match(r'__(.+?)__[/.](graphics[/.].+)', name[:-4] if name.endswith('.lua') else name)
+        if m:
+            rest = m[2] if '/' in m[2] else m[2].replace('.', '/')
+            graphics_requires.add(f'__{m[1]}__/{rest}')
         mod, path = find_module(name, current_mod, current_dir)
         if path is None:
             return None, None, None, False

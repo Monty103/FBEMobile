@@ -182,6 +182,7 @@ __base__/graphics/entity/biter/biter-run-shadow.lua
 __base__/graphics/entity/biter/biter-run.lua
 __base__/graphics/entity/biter/blood-puddle-var-main.lua
 __base__/graphics/entity/cargo-hubs/connections/connections.lua
+__base__/graphics/entity/cargo-hubs/connections/planet-connections.lua
 __base__/graphics/entity/cargo-hubs/hatches/planet-lower-hatch-pod-emission-A.lua
 __base__/graphics/entity/cargo-hubs/hatches/planet-lower-hatch-pod-emission-B.lua
 __base__/graphics/entity/cargo-hubs/hatches/planet-lower-hatch-pod-emission-C.lua
@@ -423,11 +424,16 @@ __base__/graphics/entity/spitter/spitter-run.lua
 __base__/graphics/entity/top-up-valve/top-up-valve-east.png
 __base__/graphics/entity/train-wheel/train-wheel.lua
 __base__/graphics/entity/transport-belt/belt-reader-base.lua
+__base__/graphics/entity/transport-belt/belt-reader-base.png
 __base__/graphics/entity/transport-belt/belt-reader-bottom.lua
+__base__/graphics/entity/transport-belt/belt-reader-bottom.png
 __base__/graphics/entity/transport-belt/belt-reader-middle.lua
+__base__/graphics/entity/transport-belt/belt-reader-middle.png
 __base__/graphics/entity/transport-belt/belt-reader-shadow.lua
 __base__/graphics/entity/transport-belt/belt-reader-top.lua
+__base__/graphics/entity/transport-belt/belt-reader-top.png
 __base__/graphics/entity/transport-belt/belt-reader-under-middle.lua
+__base__/graphics/entity/transport-belt/belt-reader-under-middle.png
 __base__/graphics/entity/worm/worm-attack-mask.lua
 __base__/graphics/entity/worm/worm-attack-shadow.lua
 __base__/graphics/entity/worm/worm-attack.lua
@@ -1658,6 +1664,7 @@ __space-age__/graphics/entity/cargo-hubs/bays/shared-cargo-bay-0.lua
 __space-age__/graphics/entity/cargo-hubs/bays/shared-cargo-bay-0.png
 __space-age__/graphics/entity/cargo-hubs/bays/shared-cargo-bay-emission.lua
 __space-age__/graphics/entity/cargo-hubs/bays/shared-cargo-bay-shadow.lua
+__space-age__/graphics/entity/cargo-hubs/connections/platform-connections.lua
 __space-age__/graphics/entity/cargo-hubs/extractor/extractor-e-2.lua
 __space-age__/graphics/entity/cargo-hubs/extractor/extractor-e-3.lua
 __space-age__/graphics/entity/cargo-hubs/extractor/extractor-e-4.lua

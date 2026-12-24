@@ -64,7 +64,7 @@ ENERGY_SOURCE_GAME_KEYS = {
 }
 # Keys that only hold graphics, sounds or effects of an entity (not needed without graphics)
 GRAPHICS_KEYS = {
-    'graphics_set', 'graphics_set_flipped', 'wet_mining_graphics_set', 'pictures', 'picture',
+    'graphics_set', 'platform_graphics_set', 'graphics_set_flipped', 'wet_mining_graphics_set', 'pictures', 'picture',
     'animation', 'animations', 'working_visualisations', 'water_reflection', 'integration_patch',
     'corpse', 'dying_explosion', 'damaged_trigger_effect', 'dying_trigger_effect', 'remnants',
     'resistances', 'pipe_covers', 'pipe_picture', 'pipe_picture_frozen', 'smoke', 'light_flicker',

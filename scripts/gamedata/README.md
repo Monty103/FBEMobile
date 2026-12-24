@@ -49,8 +49,8 @@ letter case, with or without the `graphics` folder level).
 .venv/bin/python scripts/gamedata/convert.py raw.json data.json packages/editor/src/data/gamedata.json
 ```
 
-The last step only updates `missing-icons.md`. With all mods but `base`, one icon is left:
-`quality-normal.png` (the base game's), drawn as a grey diamond.
+The last step only updates `missing-icons.md`. The icons fbe.teoxoy.com does have are copied as
+well, to `icons/__<mod>__/graphics/...`; the editor uses those first, since the game's are newer.
 
 `defines.json` is the `defines` table of the game (the `defines` key of the editor's `data.json`).
 `load_prototypes.py` may report an error for `space-age/prototypes/ambient-sounds.lua` (sounds

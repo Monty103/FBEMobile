@@ -7,7 +7,8 @@ packages/editor/src/data/icons/, as small square PNGs.
 <graphics folder> has one folder per mod of the game, like the game's data folder:
 "space-age", "quality", "core"... (any letter case), each either with a "graphics" folder or
 being the contents of one. Which files are needed comes from icon-sources.json (written by
-convert.py). Game icons are a strip of the icon and its smaller copies (mipmaps): only the
+convert.py). The icons that fbe.teoxoy.com does have (gamedata.json names their game files) are
+copied too, to icons/__<mod>__/graphics/...: the game's are newer. Game icons are a strip of the icon and its smaller copies (mipmaps): only the
 icon itself is kept. Needs Pillow (pip install pillow).
 """
 import json
@@ -19,6 +20,8 @@ from PIL import Image
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, '..', '..', 'packages', 'editor', 'src', 'data', 'icons')
 SOURCES = os.path.join(HERE, 'icon-sources.json')
+GAMEDATA = os.path.join(OUT, '..', 'gamedata.json')
+ICON_PARTS = ('items', 'fluids', 'recipes', 'signals', 'qualities', 'entities', 'inventoryLayout')
 MAX_SIZE = 64
 
 
@@ -57,8 +60,27 @@ def icon_image(path):
     return img
 
 
+def game_icons(v, out):
+    """The game files (__mod__/graphics/...) used as icons"""
+    if isinstance(v, dict):
+        for k, x in v.items():
+            if k in ('icon', 'dark_background_icon') and isinstance(x, str):
+                # (the valves' icons are their building sprites: the editor needs those as they are)
+                if '__/graphics/' in x and '__/graphics/entity/' not in x:
+                    out.add(x)
+            else:
+                game_icons(x, out)
+    elif isinstance(v, list):
+        for x in v:
+            game_icons(x, out)
+    return out
+
+
 def main(root):
+    # File under OUT -> game file
     sources = json.load(open(SOURCES))
+    gamedata = json.load(open(GAMEDATA))
+    sources.update({p: p for p in game_icons([gamedata.get(k) for k in ICON_PARTS], set())})
     mods = mod_folders(root)
     os.makedirs(OUT, exist_ok=True)
     done, missing = 0, []
@@ -67,7 +89,9 @@ def main(root):
         if not f:
             missing.append(path)
             continue
-        icon_image(f).save(os.path.join(OUT, name), optimize=True)
+        out = os.path.join(OUT, *name.split('/'))
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        icon_image(f).save(out, optimize=True)
         done += 1
     print(f'{done} icons written to {os.path.normpath(OUT)}', file=sys.stderr)
     if missing:

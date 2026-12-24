@@ -9,27 +9,27 @@ import FD, { getEntitySize, getPossibleRotations } from '../core/factorioData'
  * Their file names are made up and start with `__fbe__/`:
  * - `__fbe__/icon/<file>.png`: a game icon file that fbe.teoxoy.com doesn't have (set by
  *   scripts/gamedata/convert.py). If `src/data/icons/<file>.png` exists, it is used.
+ *   (Icons fbe.teoxoy.com does have are used from `src/data/icons/__<mod>__/...` if they are
+ *   there: those are the newest version of the game's.)
  * - `__fbe__/entity/<name>/<direction>.png`: a building (see spriteDataBuilder). It shows the
  *   building's icon if there is an image of it.
  */
 
-/** Images of icons added to src/data/icons (by file name) */
+/** Images of icons in src/data/icons, by path in it (see scripts/gamedata/import_graphics.py) */
 const ICON_IMAGES = new Map(
     Object.entries(
-        import.meta.glob<string>('../data/icons/*.png', {
+        import.meta.glob<string>(['../data/icons/*.png', '../data/icons/__*__/**/*.png'], {
             eager: true,
             query: '?url',
             import: 'default',
         })
-    ).map(([path, url]) => [path.slice(path.lastIndexOf('/') + 1), url])
+    ).map(([path, url]) => [path.slice('../data/icons/'.length), url])
 )
 const ICON_PREFIX = '__fbe__/icon/'
 
 /** The URL of the image of an icon file, if there is one in src/data/icons */
 function iconImageURL(path: string): string | undefined {
-    return path.startsWith(ICON_PREFIX)
-        ? ICON_IMAGES.get(path.slice(ICON_PREFIX.length))
-        : undefined
+    return ICON_IMAGES.get(path.startsWith(ICON_PREFIX) ? path.slice(ICON_PREFIX.length) : path)
 }
 
 /** Whether an icon file can be shown as it is (a game file, or one with an image) */
@@ -91,6 +91,11 @@ export const PLACEHOLDER_TILE_PX = 64
 
 export function isPlaceholderFile(path: string): boolean {
     return path.startsWith(PLACEHOLDER_PREFIX)
+}
+
+/** Whether the file is drawn here instead of loaded from the game data URL */
+export function isDrawnHere(path: string): boolean {
+    return isPlaceholderFile(path) || ICON_IMAGES.has(path)
 }
 
 export function entityPlaceholderFile(name: string, direction: number): string {
@@ -344,9 +349,12 @@ function later(t: Texture, url: string, draw: (img: HTMLImageElement) => void): 
     )
 }
 
-/** The texture of a placeholder file name (see the top of this file), `size` px wide */
+/** The texture of a placeholder file name or of an icon with an image (see the top of this file), `size` px wide */
 export function placeholderTexture(path: string, size = 64): Texture {
-    const rest = path.slice(PLACEHOLDER_PREFIX.length).replace(/\.png$/, '')
+    const rest = (isPlaceholderFile(path) ? path.slice(PLACEHOLDER_PREFIX.length) : path).replace(
+        /\.png$/,
+        ''
+    )
     const isEntity = rest.startsWith('entity/')
     const key = isEntity ? path : `${path}@${size}`
     let t = cache.get(key)
