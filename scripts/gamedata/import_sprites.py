@@ -225,9 +225,11 @@ def asteroid_collector(sp, p, d, i):
 
 
 def cargo_bay(sp, p, d, i):
-    *bay, front = p['graphics_set']['picture']
-    hatches = [l for h in p['hatch_definitions'] for l in sp.layers(h['hatch_graphics'], 0, h['offset'])]
-    return sp.layers(bay) + hatches + sp.layers(front)
+    # The editor adds the walls around it (withCargoConnections), which go between these layers
+    *bay, front = [sp.layers(x, render_layer=x['render_layer']) for x in p['graphics_set']['picture']]
+    hatches = [l for h in p['hatch_definitions']
+               for l in sp.layers(h['hatch_graphics'], 0, h['offset'], render_layer='cargo-hatch')]
+    return [l for x in bay for l in x] + hatches + front
 
 
 # How to get the layers of a building in a direction (name and index in DIRS), by type

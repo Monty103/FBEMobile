@@ -192,6 +192,7 @@ export class EntitySprite extends Sprite {
             } else {
                 sprite.__zIndex = 0
             }
+            if (data.zIndex !== undefined) sprite.__zIndex = data.zIndex
             sprite.zOrder = i
 
             parts.push(sprite)

@@ -217,7 +217,7 @@ game's graphics with `scripts/gamedata/import_sprites.py`, and `sprites.json` wi
 each building. Without them, the new buildings are **labelled placeholders** (a hatched box of the
 building's size with its name and direction) and the new items a coloured tile with their initials
 (`packages/editor/src/common/placeholders.ts`).
-Base game entities without a draw function (trains, linked belts...) get such a box too.
+Base game entities without a draw function (linked belts, burner generator...) get such a box too.
 
 **Icon images**: the icons of Space Age, Quality and Elevated rails are 64×64 PNGs in
 `packages/editor/src/data/icons/`, copied from the game's graphics with

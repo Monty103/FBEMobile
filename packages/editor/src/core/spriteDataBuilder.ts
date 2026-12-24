@@ -34,9 +34,12 @@ import {
     AmmoTurretPrototype,
     ArithmeticCombinatorPrototype,
     ArtilleryTurretPrototype,
+    ArtilleryWagonPrototype,
     AssemblingMachinePrototype,
     BeaconPrototype,
     BoilerPrototype,
+    CargoLandingPadPrototype,
+    CargoWagonPrototype,
     ConstantCombinatorPrototype,
     ContainerPrototype,
     CurvedRailAPrototype,
@@ -74,6 +77,7 @@ import {
     ReactorPrototype,
     RoboportPrototype,
     RocketSiloPrototype,
+    RollingStockPrototype,
     SelectorCombinatorPrototype,
     SolarPanelPrototype,
     SplitterPrototype,
@@ -88,6 +92,7 @@ import {
 } from 'factorio:prototype'
 import { Animation } from 'factorio:prototype'
 import { Animation4Way } from 'factorio:prototype'
+import { RotatedSprite } from 'factorio:prototype'
 
 interface IDrawData {
     dir: number
@@ -110,6 +115,8 @@ interface IDrawData {
 }
 
 export interface ExtendedSpriteData extends SpriteData {
+    /** See `compareFn` in EntitySprite, by default it depends on the entity */
+    zIndex?: number
     anchorX?: number
     anchorY?: number
     squishY?: number
@@ -200,6 +207,7 @@ function draw_imported_sprites(
                 }
             }
         }
+        if (e.type === 'cargo-bay') return withCargoConnections(layers, 4, data)
         return [...behind, ...layers, ...front]
     }
 }
@@ -715,12 +723,20 @@ function generateGraphics(
             return draw_arithmetic_combinator(e as ArithmeticCombinatorPrototype)
         case 'artillery-turret':
             return draw_artillery_turret(e as ArtilleryTurretPrototype)
+        case 'artillery-wagon':
+        case 'cargo-wagon':
+        case 'fluid-wagon':
+        case 'infinity-cargo-wagon':
+        case 'locomotive':
+            return draw_rolling_stock(e as RollingStockPrototype)
         case 'assembling-machine':
             return draw_assembling_machine(e as AssemblingMachinePrototype)
         case 'beacon':
             return draw_beacon(e as BeaconPrototype)
         case 'boiler':
             return draw_boiler(e as BoilerPrototype)
+        case 'cargo-landing-pad':
+            return draw_cargo_landing_pad(e as CargoLandingPadPrototype)
         case 'constant-combinator':
             return draw_constant_combinator(e as ConstantCombinatorPrototype)
         case 'container':
@@ -899,6 +915,200 @@ function draw_artillery_turret(
         return [...e.base_picture.layers, barrel, base]
     }
 }
+/** The layers to draw: without shadows, glows and lights */
+function getVisibleLayers<T extends object>(a: T | { layers: readonly T[] }): T[] {
+    const layers = 'layers' in a ? (a.layers as readonly T[]).flatMap(getVisibleLayers) : [a as T]
+    return (
+        layers as (T & SpriteData & { draw_as_glow?: boolean; draw_as_light?: boolean })[]
+    ).filter(l => !l.draw_as_shadow && !l.draw_as_glow && !l.draw_as_light)
+}
+
+/** The picture of a rotated sprite (its layers) for an orientation (0..1 clockwise from north) */
+function getRotated(rs: RotatedSprite, onScreen: number): SpriteData[] {
+    // The frames are turned in 3D and seen at 45 degrees from above: find the one that has this
+    // angle on the screen
+    const a = onScreen * 2 * Math.PI
+    const orientation =
+        (Math.atan2(Math.sin(a) * Math.SQRT1_2, Math.cos(a)) / (2 * Math.PI) + 1) % 1
+    return getVisibleLayers<RotatedSprite>(rs).map(l => {
+        // Sprites that look the same from both ends only have the first half turn
+        const turns = l.back_equals_front ? 2 : 1
+        const frame = Math.round(orientation * turns * l.direction_count) % l.direction_count
+        const perFile = l.line_length * l.lines_per_file
+        const i = frame % perFile
+        return {
+            ...(l as SpriteData),
+            filename: l.filenames[Math.floor(frame / perFile)],
+            x: (i % l.line_length) * l.width,
+            y: Math.floor(i / l.line_length) * l.height,
+        }
+    })
+}
+
+function draw_rolling_stock(e: RollingStockPrototype): (data: IDrawData) => readonly SpriteData[] {
+    return (data: IDrawData) => {
+        const orientation = data.orientation ?? (data.dir ?? 0) / 16
+        const angle = orientation * 2 * Math.PI
+        const forward = (tiles: number): [number, number] => [
+            Math.sin(angle) * tiles,
+            -Math.cos(angle) * tiles,
+        ]
+
+        const parts = [
+            ...[1, -1].flatMap(side =>
+                getRotated(e.wheels.rotated, orientation).map(l =>
+                    setProperty(addToShift(forward((side * e.joint_distance) / 2), l), 'zIndex', -1)
+                )
+            ),
+            ...getRotated(e.pictures.rotated, orientation),
+        ]
+
+        if (e.type === 'cargo-wagon' || e.type === 'infinity-cargo-wagon') {
+            // The doors are only separate pictures where the wagon can stop to be (un)loaded
+            const { horizontal_doors, vertical_doors } = e as CargoWagonPrototype
+            if (orientation % 0.5 === 0) parts.push(...getVisibleLayers<Animation>(vertical_doors))
+            if (orientation % 0.5 === 0.25)
+                parts.push(...getVisibleLayers<Animation>(horizontal_doors))
+        }
+
+        if (e.type === 'artillery-wagon') {
+            const wagon = e as ArtilleryWagonPrototype
+            // The cannon is at the back, on top of the wagon
+            const {
+                cannon_base_height: height,
+                cannon_base_shift_when_vertical: vertical,
+                cannon_base_shift_when_horizontal: horizontal,
+            } = wagon
+            const [x, y] = forward(horizontal + (vertical - horizontal) * Math.abs(Math.cos(angle)))
+            const shift = [x, y - height * Math.SQRT1_2] as const
+            for (const pictures of [wagon.cannon_barrel_pictures, wagon.cannon_base_pictures]) {
+                for (const l of getRotated(pictures.rotated, orientation))
+                    parts.push(addToShift(shift, l))
+            }
+        }
+
+        const color = data.trainStopColor ?? e.color
+        return parts.flatMap(l => {
+            if (!l.apply_runtime_tint) return [l]
+            const tinted = { ...l, tint: color }
+            // The game blends the color as an overlay, which is twice as bright in the dark parts
+            return l.tint_as_overlay ? [tinted, { ...tinted, blend_mode: 'additive' }] : [tinted]
+        })
+    }
+}
+
+/** The render layers of the cargo buildings, from the lowest */
+const CARGO_LAYERS = [
+    'lower-object-above-shadow',
+    'lower-object-overlay',
+    'object-under',
+    'object',
+    'above-inserters',
+    'cargo-hatch',
+]
+
+type Layer = SpriteData & { render_layer?: string }
+
+function getLayers(a: unknown, render_layer = 'object'): Layer[] {
+    if (Array.isArray(a)) return a.flatMap(x => getLayers(x, render_layer))
+    render_layer = (a as Layer).render_layer ?? render_layer
+    return getVisibleLayers<Layer>(a as Layer).map(l => ({ ...l, render_layer }))
+}
+
+/**
+ * The walls around cargo bays and landing pads, and the bridges between touching ones. Each piece
+ * fills a cell of 2x2 tiles of the building; which one depends on the cells next to it.
+ */
+function getCargoConnections(size: number, data: IDrawData): { y: number; layers: Layer[] }[] {
+    const pad = FD.entities['cargo-landing-pad'] as CargoLandingPadPrototype
+    const connections = pad?.graphics_set.connections as unknown as Record<string, unknown[]>
+    if (!connections) return []
+
+    const pos = data.position ?? { x: 0, y: 0 }
+    const half = size / 2
+    /** What is in the cell with this center: `data` for this building, undefined for nothing */
+    const at = (x: number, y: number): unknown => {
+        if (Math.abs(x) < half && Math.abs(y) < half) return data
+        const e = data.positionGrid?.getEntityAtPosition({ x: pos.x + x, y: pos.y + y })
+        return e?.type === 'cargo-bay' || e?.type === 'cargo-landing-pad' ? e : undefined
+    }
+
+    const pieces: { y: number; layers: Layer[] }[] = []
+    const add = (name: string, x: number, y: number): void => {
+        const variations = connections[name]
+        const n = Math.abs(Math.round((pos.x + x) / 2) + Math.round((pos.y + y) / 2) * 3)
+        const layers = getLayers(variations[n % variations.length])
+        pieces.push({ y, layers: layers.map(l => addToShift([x, y], l)) })
+    }
+
+    for (let y = 1 - half; y < half; y += 2) {
+        for (let x = 1 - half; x < half; x += 2) {
+            const v = !at(x, y - 2) ? 'top' : !at(x, y + 2) ? 'bottom' : ''
+            const h = !at(x - 2, y) ? 'left' : !at(x + 2, y) ? 'right' : ''
+            if (v && h) add(`${v}_${h}_outer_corner`, x, y)
+            else if (v || h) add(`${v || h}_wall`, x, y)
+
+            for (const [dy, dv] of [
+                [-2, 'top'],
+                [2, 'bottom'],
+            ] as const) {
+                for (const [dx, dh] of [
+                    [-2, 'left'],
+                    [2, 'right'],
+                ] as const) {
+                    if (at(x + dx, y) && at(x, y + dy) && !at(x + dx, y + dy))
+                        add(`${dv}_${dh}_inner_corner`, x, y)
+                }
+            }
+
+            // The point where this cell and the ones right and below meet (so only one draws it)
+            const [a, b, c, d] = [data, at(x + 2, y), at(x, y + 2), at(x + 2, y + 2)]
+            if (b && c && d) {
+                const vertical = a !== b || c !== d
+                const horizontal = a !== c || b !== d
+                if (vertical && horizontal) add('bridge_crossing', x + 1, y + 1)
+                else if (vertical) add('bridge_vertical_wide', x + 1, y + 1)
+                else if (horizontal) add('bridge_horizontal_wide', x + 1, y + 1)
+            }
+        }
+    }
+    return pieces
+}
+
+/** A cargo bay or landing pad with its walls: those at the back are behind the building */
+function withCargoConnections(
+    building: readonly Layer[],
+    size: number,
+    data: IDrawData
+): ExtendedSpriteData[] {
+    const pieces = getCargoConnections(size, data)
+    return [
+        ...pieces.filter(p => p.y < 0).flatMap(p => p.layers),
+        ...building,
+        ...pieces.filter(p => p.y >= 0).flatMap(p => p.layers),
+    ]
+        .sort((a, b) => CARGO_LAYERS.indexOf(a.render_layer) - CARGO_LAYERS.indexOf(b.render_layer))
+        .map(l => (l.render_layer === CARGO_LAYERS[0] ? { ...l, zIndex: -1 } : l))
+}
+
+function draw_cargo_landing_pad(
+    e: CargoLandingPadPrototype
+): (data: IDrawData) => readonly SpriteData[] {
+    const { picture, animation } = e.graphics_set
+    const pictures = getLayers(picture)
+    const isAboveHatch = (l: Layer): boolean => l.render_layer === 'above-inserters'
+    const hatches = e.cargo_station_parameters.giga_hatch_definitions
+    const parts = [
+        ...pictures.filter(l => !isAboveHatch(l)),
+        ...getLayers(animation),
+        ...getLayers(e.robot_animation),
+        ...hatches.flatMap(h => getLayers(h.hatch_graphics_back, 'above-inserters')),
+        ...pictures.filter(isAboveHatch),
+        ...hatches.flatMap(h => getLayers(h.hatch_graphics_front, 'above-inserters')),
+    ]
+    return (data: IDrawData) => withCargoConnections(parts, 8, data)
+}
+
 function draw_assembling_machine(
     e: AssemblingMachinePrototype
 ): (data: IDrawData) => readonly SpriteData[] {
