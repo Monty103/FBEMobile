@@ -19,9 +19,21 @@ python3 -m venv .venv && .venv/bin/pip install lupa
 git clone --depth 1 https://github.com/wube/factorio-data /path/to/factorio-data
 curl -o data.json https://fbe.teoxoy.com/data/data.json
 .venv/bin/python -c "import json; json.dump(json.load(open('data.json'))['defines'], open('defines.json', 'w'))"
-.venv/bin/python scripts/gamedata/load_prototypes.py /path/to/factorio-data defines.json raw.json
+.venv/bin/python scripts/gamedata/load_prototypes.py /path/to/factorio-data defines.json raw.json graphics
 .venv/bin/python scripts/gamedata/convert.py raw.json data.json packages/editor/src/data/gamedata.json
 ```
+
+### Getting the game's graphics
+
+The game's graphics folders are several GB; the editor needs about 160 MB of them.
+`collect_graphics.py` copies just those files out of the game: put it in the game's `data` folder
+(the one with `base`, `core`, `space-age`...) and run it (`python collect_graphics.py`, or
+double-click it; only Python 3 is needed). It writes a `graphics` folder (one folder per mod);
+copy that into the repository's main folder. Its list of files is written by `convert.py`: every
+icon the editor shows, the sprites of the new buildings (without shadows, which the editor
+doesn't draw) and the `.lua` files with sprite sizes that the prototype code reads (recorded by
+`load_prototypes.py`). The repository's `graphics` folder is then the `<graphics>` argument of
+`load_prototypes.py` and `import_graphics.py`.
 
 ### Icon images
 
@@ -33,7 +45,7 @@ letter case, with or without the `graphics` folder level).
 
 ```sh
 .venv/bin/pip install pillow
-.venv/bin/python scripts/gamedata/import_graphics.py /path/to/graphics
+.venv/bin/python scripts/gamedata/import_graphics.py graphics
 .venv/bin/python scripts/gamedata/convert.py raw.json data.json packages/editor/src/data/gamedata.json
 ```
 

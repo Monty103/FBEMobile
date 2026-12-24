@@ -26,6 +26,8 @@ ICON_DIR = os.path.join(HERE, '..', '..', 'packages', 'editor', 'src', 'data', '
 MISSING_LIST = os.path.join(HERE, 'missing-icons.md')
 # The game file of each __fbe__/icon/ file (for import_graphics.py)
 ICON_SOURCES = os.path.join(HERE, 'icon-sources.json')
+# The script that copies the graphics the editor needs out of the game (its list is written here)
+COLLECT_SCRIPT = os.path.join(HERE, 'collect_graphics.py')
 
 # Space Age buildings that can be in a blueprint. Vehicles, robots, plants and the platform hub
 # can't; elevated rails are drawn by the editor from its own dummy entities.
@@ -425,9 +427,76 @@ def main(raw_path, fbe_path, out_path):
                    for n, p in raw.get('plant', {}).items()},
     }
     json.dump(out, open(out_path, 'w'), separators=(',', ':'), sort_keys=True)
+    needed = needed_graphics(raw, src.get('graphics_requires', []), out, icon_sources)
+    write_collect_list(needed)
     print(f"items {len(items)}, fluids {len(fluids)}, recipes {len(recipes)}, "
           f"entities {len(entities)} ({sum(1 for e in entities.values() if e.get('fbe_placeholder'))} new), "
           f"qualities {len(qualities)}, placeholder icons {len(placeholder_icons)}", file=sys.stderr)
+
+
+# Parts of entity graphics the editor doesn't draw
+SKIPPED_GRAPHICS = ('frozen', 'reflection', 'sound', 'smoke', 'remnants', 'corpse', 'explosion',
+                    'light', 'glow')
+# Entity keys with the graphics the editor draws
+ENTITY_GRAPHICS = (
+    'graphics_set', 'animation', 'picture', 'pictures', 'structure', 'belt_animation_set',
+    'base_picture', 'hand_base_picture', 'hand_open_picture', 'hand_closed_picture',
+    'platform_picture', 'folded_animation', 'prepared_animation', 'horizontal_animation',
+    'vertical_animation', 'chargable_graphics', 'connection_patches_connected',
+    'heat_lower_layer_picture', 'lower_layer_picture', 'fluid_box', 'output_fluid_box',
+    'fluid_boxes', 'input_fluid_box', 'energy_source', 'on_animation', 'off_animation',
+    'base_animation', 'circuit_connector',
+)
+
+
+def needed_graphics(raw, graphics_requires, out, icon_sources):
+    """The game files the editor needs: every icon it shows (the newest version of the base
+    game's too), the sprites of the new buildings (no shadows: the editor doesn't draw them) and
+    the .lua files with sprite sizes that the prototype code reads"""
+    files = {r + '.lua' for r in graphics_requires}
+
+    def icons(v):
+        if isinstance(v, dict):
+            for k, x in v.items():
+                if k in ('icon', 'dark_background_icon') and isinstance(x, str):
+                    f = icon_sources.get(x.rsplit('/', 1)[-1], x) if x.startswith('__fbe__/') else x
+                    if not f.startswith('__fbe__/'):
+                        files.add(f)
+                else:
+                    icons(x)
+        elif isinstance(v, list):
+            for x in v:
+                icons(x)
+    for part in ('items', 'fluids', 'recipes', 'signals', 'qualities', 'entities', 'inventoryLayout'):
+        icons(out[part])
+
+    def sprites(v):
+        if isinstance(v, dict):
+            if v.get('draw_as_shadow') or v.get('draw_as_light') or v.get('draw_as_glow'):
+                return
+            for k, x in v.items():
+                if not any(s in k for s in SKIPPED_GRAPHICS):
+                    sprites(x)
+        elif isinstance(v, list):
+            for x in v:
+                sprites(x)
+        elif isinstance(v, str) and v.startswith('__') and v.endswith('.png') \
+                and 'shadow' not in v.rsplit('/', 1)[-1]:
+            files.add(v)
+    for name, e in out['entities'].items():
+        if e.get('fbe_placeholder'):
+            proto = next((raw[t][name] for t in raw if name in raw[t] and 'collision_box' in raw[t][name]), {})
+            for k in ENTITY_GRAPHICS:
+                sprites(proto.get(k))
+    return sorted(f for f in files if '/graphics/' in f)
+
+
+def write_collect_list(needed):
+    """Puts the list of needed files into collect_graphics.py"""
+    script = open(COLLECT_SCRIPT).read()
+    start = script.index('NEEDED = """') + len('NEEDED = """')
+    end = script.index('"""', start)
+    open(COLLECT_SCRIPT, 'w').write(script[:start] + '\n' + '\n'.join(needed) + '\n' + script[end:])
 
 
 def write_missing_list(used_by):

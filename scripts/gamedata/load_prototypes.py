@@ -71,7 +71,12 @@ def main(root: str, defines_path: str, out_path: str, graphics: str = '') -> Non
 
     loaded = {}
 
+    # Graphics files the prototype code reads (sprite sizes in .lua files next to the images)
+    graphics_requires = set()
+
     def py_require(name, current_mod, current_dir):
+        if name.startswith('__') and '/graphics/' in name:
+            graphics_requires.add(name[:-4] if name.endswith('.lua') else name)
         mod, path = find_module(name, current_mod, current_dir)
         if path is None:
             return None, None, None, False
@@ -252,7 +257,8 @@ def main(root: str, defines_path: str, out_path: str, graphics: str = '') -> Non
         print('  ' + e.replace(root + '/', ''), file=sys.stderr)
     print('missing globals:', ', '.join(missing[:40]), file=sys.stderr)
     raw = to_py(g.data.raw)
-    json.dump({'version': version, 'raw': raw}, open(out_path, 'w'), sort_keys=True)
+    json.dump({'version': version, 'raw': raw, 'graphics_requires': sorted(graphics_requires)},
+              open(out_path, 'w'), sort_keys=True)
     print('types', len(raw), file=sys.stderr)
 
 

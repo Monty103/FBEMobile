@@ -217,7 +217,9 @@ They can be placed, configured and counted in Rates like any other building.
 
 **Icon images**: the icons of Space Age, Quality and Elevated rails are 64×64 PNGs in
 `packages/editor/src/data/icons/`, copied from the game's graphics with
-`scripts/gamedata/import_graphics.py` (see its README). An icon without an image there is drawn
+`scripts/gamedata/import_graphics.py` (see its README). `scripts/gamedata/collect_graphics.py`
+copies just the game files that are needed (about 160 MB) into the repository's `graphics`
+folder. An icon without an image there is drawn
 as a placeholder; buildings show their icon in their box. `scripts/gamedata/missing-icons.md`
 lists the files still missing. These are Wube's graphics: check their terms before publishing
 them in the repository or an app.
