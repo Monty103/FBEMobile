@@ -7,6 +7,7 @@ import {
     InventoryPosition,
     IPoint,
     ISchedule,
+    IStockConnection,
     LogisticFilter,
     LogisticSection,
     LogisticSections,
@@ -14,7 +15,12 @@ import {
 } from '../types'
 import G from '../common/globals'
 import util from '../common/util'
-import FD, { getEntitySize, getModuleInventoryIndex, hasModuleFunctionality } from './factorioData'
+import FD, {
+    getEntitySize,
+    getModuleInventoryIndex,
+    hasModuleFunctionality,
+    isRollingStock,
+} from './factorioData'
 import { Entity } from './Entity'
 import { WireConnections } from './WireConnections'
 import { PositionGrid } from './PositionGrid'
@@ -107,6 +113,7 @@ class Blueprint extends EventEmitter<BlueprintEvents> {
     // unused blueprint properties
     private readonly description?: string
     private readonly schedules?: ISchedule[]
+    private readonly stock_connections?: IStockConnection[]
     private readonly absolute_snapping?: boolean
     private readonly snap_to_grid?: IPoint
     private readonly position_relative_to_grid?: IPoint
@@ -173,7 +180,11 @@ class Blueprint extends EventEmitter<BlueprintEvents> {
                         const direction = (e.direction || 0) * dirMult
                         let position = util.sumprod(e.position, offset)
                         // Approximate position of placeable_off_grid entities (i.e. landmines)
-                        if (FD.entities[e.name].flags.includes('placeable-off-grid')) {
+                        // Trains keep theirs: it's where they are on the rail, and coupled
+                        if (
+                            FD.entities[e.name].flags?.includes('placeable-off-grid') &&
+                            !isRollingStock(FD.entities[e.name])
+                        ) {
                             const e_size = getEntitySize(FD.entities[e.name])
                             const size = util.rotatePointBasedOnDir(
                                 [e_size.x / 2, e_size.y / 2],
@@ -209,6 +220,21 @@ class Blueprint extends EventEmitter<BlueprintEvents> {
                                             in_inventory.push({
                                                 inventory,
                                                 stack,
+                                            })
+                                            stack += 1
+                                        }
+                                        items.push({
+                                            id: { name },
+                                            items: { in_inventory },
+                                        })
+                                    } else if (FD.entities[e.name].type === 'locomotive') {
+                                        // Fuel
+                                        const in_inventory: InventoryPosition[] = []
+                                        for (let left = count; left > 0; left -= item.stack_size) {
+                                            in_inventory.push({
+                                                inventory: FD.defines.inventory.fuel,
+                                                stack,
+                                                count: Math.min(left, item.stack_size),
                                             })
                                             stack += 1
                                         }
@@ -351,7 +377,11 @@ class Blueprint extends EventEmitter<BlueprintEvents> {
             }
 
             this.description = data.description
-            this.schedules = data.schedules
+            // Exported strings are 2.0 ones
+            this.schedules = data.schedules?.map(s =>
+                Array.isArray(s.schedule) ? { ...s, schedule: { records: s.schedule } } : s
+            )
+            this.stock_connections = data.stock_connections
             this.absolute_snapping = data['absolute-snapping']
             this.snap_to_grid = data['snap-to-grid']
             this.position_relative_to_grid = data['position-relative-to-grid']
@@ -365,6 +395,11 @@ class Blueprint extends EventEmitter<BlueprintEvents> {
     }
 
     public createEntity(rawData: IEntityData, connectPowerPole = false): Entity {
+        if (isRollingStock(FD.entities[rawData.name])) {
+            // Trains have an orientation instead of a direction
+            const { direction = 0, ...rest } = rawData
+            rawData = { ...rest, orientation: rawData.orientation ?? direction / 16 }
+        }
         const rawEntity = new Entity(
             {
                 ...rawData,
@@ -742,6 +777,15 @@ class Blueprint extends EventEmitter<BlueprintEvents> {
         }
     }
 
+    /** Couplings of the trains that are still in the blueprint */
+    private serializeStockConnections(): IStockConnection[] | undefined {
+        const existing = (nr?: number): number | undefined =>
+            this.entities.has(nr) ? nr : undefined
+        return this.stock_connections
+            ?.filter(c => this.entities.has(c.stock))
+            .map(c => ({ stock: c.stock, front: existing(c.front), back: existing(c.back) }))
+    }
+
     public serialize(): IBlueprint {
         if (!this.icons.size) {
             this.generateIcons()
@@ -794,6 +838,7 @@ class Blueprint extends EventEmitter<BlueprintEvents> {
             label: this.name,
             description: this.description,
             schedules: this.schedules,
+            stock_connections: this.serializeStockConnections(),
             'absolute-snapping': this.absolute_snapping,
             'snap-to-grid': this.snap_to_grid,
             'position-relative-to-grid': this.position_relative_to_grid,
@@ -817,7 +862,7 @@ function getOffset(data?: Partial<IBlueprint>): IPoint {
 
     if (data.entities) {
         for (const entity of data.entities) {
-            if (FD.entities[entity.name].flags.includes('placeable-off-grid')) continue
+            if (FD.entities[entity.name].flags?.includes('placeable-off-grid')) continue
 
             const dirMult = data.version < getFactorioVersion(2, 0, 0) ? 2 : 1
             const size = getEntitySize(FD.entities[entity.name], (entity.direction || 0) * dirMult)

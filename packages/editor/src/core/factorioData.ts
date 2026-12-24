@@ -148,6 +148,20 @@ export function isPlaceholder(e: EntityWithOwnerPrototype | undefined): boolean 
     return !!(e as { fbe_placeholder?: boolean } | undefined)?.fbe_placeholder
 }
 
+/** Locomotives and wagons: they have an `orientation` (0..1) instead of a `direction` */
+export function isRollingStock(e: EntityWithOwnerPrototype): boolean {
+    switch (e.type) {
+        case 'artillery-wagon':
+        case 'cargo-wagon':
+        case 'infinity-cargo-wagon':
+        case 'fluid-wagon':
+        case 'locomotive':
+            return true
+        default:
+            return false
+    }
+}
+
 export function recipeSupportsModule(recipe: string, module: ModulePrototype): boolean {
     const r = FD.recipes[recipe]
     if (r.allowed_module_categories && !r.allowed_module_categories.includes(module.category))

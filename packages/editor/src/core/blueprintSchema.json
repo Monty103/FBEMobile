@@ -382,47 +382,26 @@
                                 "items": { "type": "integer" }
                             },
                             "schedule": {
-                                "type": "array",
-                                "items": {
-                                    "type": "object",
-                                    "required": ["station", "wait_conditions"],
-                                    "additionalProperties": false,
-                                    "properties": {
-                                        "station": { "type": "string" },
-                                        "wait_conditions": {
-                                            "type": "array",
-                                            "items": {
-                                                "type": "object",
-                                                "required": ["compare_type", "type"],
-                                                "additionalProperties": false,
-                                                "properties": {
-                                                    "compare_type": {
-                                                        "$ref": "blueprintSchema.json#/definitions/CompareType"
-                                                    },
-                                                    "type": {
-                                                        "type": "string",
-                                                        "enum": [
-                                                            "time",
-                                                            "inactivity",
-                                                            "full",
-                                                            "empty",
-                                                            "item-count",
-                                                            "fluid-count",
-                                                            "circuit",
-                                                            "passenger-present",
-                                                            "passenger-not-present"
-                                                        ]
-                                                    },
-                                                    "ticks": { "type": "integer" },
-                                                    "condition": {
-                                                        "$ref": "blueprintSchema.json#/definitions/condition"
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                                "$comment": "kept for the export, not used by the editor: pre 2.0 an array of records, post 2.0 an object with records, group and interrupts",
+                                "oneOf": [
+                                    { "type": "array", "items": { "type": "object" } },
+                                    { "type": "object" }
+                                ]
                             }
+                        }
+                    }
+                },
+                "stock_connections": {
+                    "type": "array",
+                    "$comment": "which trains are coupled (post 2.0), by entity number",
+                    "items": {
+                        "type": "object",
+                        "required": ["stock"],
+                        "additionalProperties": false,
+                        "properties": {
+                            "stock": { "type": "integer" },
+                            "front": { "type": "integer" },
+                            "back": { "type": "integer" }
                         }
                     }
                 },

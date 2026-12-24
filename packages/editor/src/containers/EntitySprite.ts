@@ -18,6 +18,7 @@ interface IEntityData {
     name: string
     type?: string
     direction?: number
+    orientation?: number
     position?: IPoint
     generateConnector?: boolean
     directionType?: string
@@ -114,6 +115,7 @@ export class EntitySprite extends Sprite {
     ): EntitySprite[] {
         const spriteData = getSpriteData({
             dir: entity.direction,
+            orientation: entity.orientation,
 
             name: entity.name,
             positionGrid,

@@ -592,29 +592,18 @@ export interface ITile {
 
 export type CompareType = 'and' | 'or'
 
-export type WaitConditionType =
-    | 'time'
-    | 'inactivity'
-    | 'full'
-    | 'empty'
-    | 'item-count'
-    | 'fluid-count'
-    | 'circuit'
-    | 'passenger-present'
-    | 'passenger-not-present'
-
+/** The editor doesn't use the records, it only keeps them for the export */
 export interface ISchedule {
     locomotives: number[]
-    schedule: {
-        station: string
-        wait_conditions: {
-            compare_type: CompareType
-            type: WaitConditionType
+    /** pre 2.0 this is an array of records, post 2.0 an object */
+    schedule: object[] | { records?: object[]; group?: string; interrupts?: object[] }
+}
 
-            ticks?: number
-            condition?: ICondition
-        }[]
-    }[]
+/** Which trains are coupled, by entity number (post 2.0) */
+export interface IStockConnection {
+    stock: number
+    front?: number
+    back?: number
 }
 
 export interface IIcon {
@@ -632,6 +621,7 @@ export interface IBlueprint {
     entities?: IEntity[]
     tiles?: ITile[]
     schedules?: ISchedule[]
+    stock_connections?: IStockConnection[]
     'absolute-snapping'?: boolean
     'snap-to-grid'?: IPoint
     'position-relative-to-grid'?: IPoint

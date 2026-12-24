@@ -22,6 +22,7 @@ import FD, {
     getPossibleRotations,
     isCraftingMachine,
     isInserter,
+    isRollingStock,
     mapBoundingBox,
     getMaxWireDistance,
     hasModuleFunctionality,
@@ -44,6 +45,9 @@ export interface IFilter {
 }
 
 // TODO: Handle the modules within the class differently so that modules would stay in the same place during editing the blueprint
+
+/** Adds to an orientation, staying in 0..1 */
+const turn = (orientation: number, by: number): number => (((orientation + by) % 1) + 1) % 1
 
 export interface EntityEvents {
     destroy: []
@@ -203,15 +207,37 @@ export class Entity extends EventEmitter<EntityEvents> {
         if (this.type === 'electric-pole') {
             return this.m_BP.wireConnections.getPowerPoleDirection(this.entityNumber)
         }
+        if (this.orientation !== undefined) {
+            return (Math.round(this.orientation * 4) % 4) * 4
+        }
         return this.m_rawEntity.direction === undefined ? 0 : this.m_rawEntity.direction
     }
     public set direction(direction: number) {
+        if (this.orientation !== undefined) {
+            if (this.direction === direction) return
+            const orientation = turn(this.orientation, (direction - this.direction) / 16)
+            this.m_BP.history
+                .updateValue(this.m_rawEntity, 'orientation', orientation, 'Change direction')
+                .onDone(() => this.emit('direction'))
+                .commit()
+            return
+        }
+
         if (this.m_rawEntity.direction === direction) return
 
         this.m_BP.history
             .updateValue(this.m_rawEntity, 'direction', direction, 'Change direction')
             .onDone(() => this.emit('direction'))
             .commit()
+    }
+
+    /**
+     * Trains only: angle from 0 to 1, clockwise from north. It replaces the direction, which is
+     * the closest cardinal one for them.
+     */
+    public get orientation(): number | undefined {
+        if (!isRollingStock(this.entityData)) return undefined
+        return this.m_rawEntity.orientation ?? (this.m_rawEntity.direction ?? 0) / 16
     }
 
     /** Direction Type (input|output) for underground belts */
@@ -453,7 +479,9 @@ export class Entity extends EventEmitter<EntityEvents> {
         switch (this.name) {
             case 'splitter':
             case 'fast-splitter':
-            case 'express-splitter': {
+            case 'express-splitter':
+            case 'turbo-splitter':
+            case 'lane-splitter': {
                 return this.splitterFilter
             }
             case 'burner-inserter':
@@ -483,7 +511,9 @@ export class Entity extends EventEmitter<EntityEvents> {
         switch (this.name) {
             case 'splitter':
             case 'fast-splitter':
-            case 'express-splitter': {
+            case 'express-splitter':
+            case 'turbo-splitter':
+            case 'lane-splitter': {
                 this.splitterFilter = FILTERS
                 return
             }
@@ -828,6 +858,9 @@ export class Entity extends EventEmitter<EntityEvents> {
         const direction = this.constrainDirection((this.direction + (ccw ? 12 : 4)) % 16)
         const updatedRawEntity = { ...this.m_rawEntity, position, direction }
         if (direction === 0) delete updatedRawEntity.direction
+        if (this.orientation !== undefined) {
+            updatedRawEntity.orientation = turn(this.orientation, ccw ? -0.25 : 0.25)
+        }
 
         return new Entity(updatedRawEntity, this.m_BP)
     }
@@ -893,6 +926,9 @@ export class Entity extends EventEmitter<EntityEvents> {
             output_priority,
         }
         if (direction === 0) delete updatedRawEntity.direction
+        if (this.orientation !== undefined) {
+            updatedRawEntity.orientation = turn(vertical ? 0.5 : 0, -this.orientation)
+        }
 
         return new Entity(updatedRawEntity, this.m_BP)
     }

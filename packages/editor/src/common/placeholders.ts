@@ -13,6 +13,7 @@ import FD, { getEntitySize, getPossibleRotations } from '../core/factorioData'
  *   there: those are the newest version of the game's.)
  * - `__fbe__/entity/<name>/<direction>.png`: a building (see spriteDataBuilder). It shows the
  *   building's icon if there is an image of it.
+ *   Also used for base game entities that spriteDataBuilder has no draw function for (trains...).
  */
 
 /** Images of icons in src/data/icons, by path in it (see scripts/gamedata/import_graphics.py) */

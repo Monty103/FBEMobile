@@ -1,6 +1,6 @@
 import util from '../common/util'
 import { IPoint } from '../types'
-import FD, { getEntitySize } from './factorioData'
+import FD, { getEntitySize, isRollingStock } from './factorioData'
 import { Blueprint } from './Blueprint'
 import { Entity } from './Entity'
 import { IConnectionPoint } from './WireConnections'
@@ -104,10 +104,15 @@ export class PositionGrid {
                         entity.entityNumber,
                         ...(typeof cell === 'number' ? [cell] : cell),
                     ]
-                        // Sort entities by their size
+                        // Sort entities by their size, with trains on top of their rails
                         .sort((a, b) => {
-                            const sA = this.bp.entities.get(a).size
-                            const sB = this.bp.entities.get(b).size
+                            const eA = this.bp.entities.get(a)
+                            const eB = this.bp.entities.get(b)
+                            const tA = isRollingStock(eA.entityData)
+                            const tB = isRollingStock(eB.entityData)
+                            if (tA !== tB) return tA ? 1 : -1
+                            const sA = eA.size
+                            const sB = eB.size
                             return sB.x * sB.y - sA.x * sA.y
                         })
 
@@ -181,9 +186,20 @@ export class PositionGrid {
 
         if (this.isAreaEmpty(area)) return true
 
+        // Trains stand on rails (and in gates, and their boxes can touch signals)
+        const isRailRelated = (type: string): boolean =>
+            /^gate$|rail(-a|-b|-signal|-chain-signal)?$/.test(type)
+        const entities = this.getEntitiesInArea(area)
+        const type = FD.entities[name].type
+        if (isRollingStock(FD.entities[name])) return entities.every(e => isRailRelated(e.type))
+        const inTheWay = isRailRelated(type)
+            ? entities.filter(e => !isRollingStock(e.entityData))
+            : entities
+        if (inTheWay.length === 0) return true
+
         // TODO: see how half-diagonal-rail fits into the picture here:
 
-        for (const entity of this.getEntitiesInArea(area)) {
+        for (const entity of inTheWay) {
             switch (entity.type) {
                 case 'gate':
                     gate = entity
