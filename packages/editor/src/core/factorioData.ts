@@ -143,7 +143,10 @@ export function fuelCategories(item: ItemPrototype | undefined): readonly string
     return i.fuel_categories ?? (i.fuel_category ? [i.fuel_category] : [])
 }
 
-/** Space Age buildings have no public graphics: the editor draws them as labelled boxes */
+/**
+ * Buildings without graphics, drawn as labelled boxes: the base game data doesn't have the ones
+ * of Space Age, and data/sprites/sprites.json may not have them either
+ */
 export function isPlaceholder(e: EntityWithOwnerPrototype | undefined): boolean {
     return !!(e as { fbe_placeholder?: boolean } | undefined)?.fbe_placeholder
 }
@@ -552,6 +555,8 @@ export function getEntitySize(e: EntityWithOwnerPrototype, dir: number = 0): IPo
             case 12:
                 return { x: h, y: w }
             default:
+                // Diagonal railgun turrets
+                if (e.flags?.includes('building-direction-8-way')) return { x: w, y: h }
                 throw new Error("Can't swap size based on dir!")
         }
     }
@@ -889,7 +894,12 @@ const FD: {
     getModulesFor: (entityName: string) => ModulePrototype[]
 } = {}
 
-export function loadData(str: string, expansion?: IExpansionData): void {
+/** `sprites` is data/sprites/sprites.json: the graphics keys of the new buildings */
+export function loadData(
+    str: string,
+    expansion?: IExpansionData,
+    sprites: Record<string, object> = {}
+): void {
     const data = JSON.parse(str)
     FD.items = data.items
     FD.fluids = data.fluids
@@ -908,7 +918,7 @@ export function loadData(str: string, expansion?: IExpansionData): void {
     FD.plants = {}
     FD.version = undefined
 
-    if (expansion) mergeExpansion(expansion)
+    if (expansion) mergeExpansion(expansion, sprites)
 
     for (const e of Object.values(FD.entities)) {
         // separate fast_replaceable_group since we don't support fast replacing different types
@@ -920,12 +930,25 @@ export function loadData(str: string, expansion?: IExpansionData): void {
     }
 }
 
+/** `a` with the values of `b` put in (lists are merged by position) */
+function mergeDeep(a: unknown, b: unknown): unknown {
+    if (Array.isArray(a) && Array.isArray(b)) {
+        return a.map((v, i) => (i in b ? mergeDeep(v, b[i]) : v))
+    }
+    const isObject = (v: unknown): v is Record<string, unknown> =>
+        typeof v === 'object' && v !== null && !Array.isArray(v)
+    if (!isObject(a) || !isObject(b)) return b
+    const out = { ...a }
+    for (const [k, v] of Object.entries(b)) out[k] = k in a ? mergeDeep(a[k], v) : v
+    return out
+}
+
 /**
  * Puts the 2.1 data (Quality, Space Age) over the base game data: items, fluids, recipes and
  * signals are replaced, entities keep their graphics and get the 2.1 game values, and Space Age
- * buildings are added (drawn as placeholders).
+ * buildings are added (drawn as placeholders if there are no sprites of them).
  */
-function mergeExpansion(x: IExpansionData): void {
+function mergeExpansion(x: IExpansionData, sprites: Record<string, object>): void {
     FD.items = x.items
     FD.fluids = x.fluids
     FD.signals = x.signals
@@ -938,7 +961,9 @@ function mergeExpansion(x: IExpansionData): void {
     const entities = { ...FD.entities }
     for (const [name, patch] of Object.entries(x.entities)) {
         if (patch.fbe_placeholder) {
-            entities[name] = patch as unknown as EntityWithOwnerPrototype
+            entities[name] = (sprites[name]
+                ? mergeDeep(patch, { ...sprites[name], fbe_placeholder: false })
+                : patch) as unknown as EntityWithOwnerPrototype
             continue
         }
         const old = entities[name]

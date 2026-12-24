@@ -6,3 +6,4 @@ packages/website/dist
 
 # Python environment for scripts/gamedata
 .venv/
+__pycache__/

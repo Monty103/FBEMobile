@@ -200,7 +200,8 @@ The website icons are in `packages/website/public/icons/` and `manifest.webmanif
 
 ## Game data
 
-The Factorio sprites and the base game data are **not included**. They are loaded at runtime from
+The base game's sprites and data are **not included** (icons and the images of the Space Age
+buildings are, see below). They are loaded at runtime from
 `https://fbe.teoxoy.com/data` (2.0, base game; the app needs internet the first time each sprite
 is used).
 
@@ -210,19 +211,22 @@ Wube publishes at [wube/factorio-data](https://github.com/wube/factorio-data), w
 with the scripts in `scripts/gamedata/` (see its README). It is merged over the base data when the
 editor starts (turn it off with `configure({ expansion: false })`).
 
-Since the Space Age graphics aren't public, the new buildings are drawn as **labelled
-placeholders** (a hatched box of the building's size with its name and direction), and the new
-items get a coloured tile with their initials (`packages/editor/src/common/placeholders.ts`).
-They can be placed, configured and counted in Rates like any other building.
+**Building images**: fbe.teoxoy.com only has the base game's graphics, so the images of the new
+buildings are in `packages/editor/src/data/sprites/` (about 3 MB): still pictures cut out of the
+game's graphics with `scripts/gamedata/import_sprites.py`, and `sprites.json` with how to draw
+each building. Without them, the new buildings are **labelled placeholders** (a hatched box of the
+building's size with its name and direction) and the new items a coloured tile with their initials
+(`packages/editor/src/common/placeholders.ts`).
 Base game entities without a draw function (trains, linked belts...) get such a box too.
 
 **Icon images**: the icons of Space Age, Quality and Elevated rails are 64×64 PNGs in
 `packages/editor/src/data/icons/`, copied from the game's graphics with
 `scripts/gamedata/import_graphics.py` (see its README). `scripts/gamedata/collect_graphics.py`
 copies just the game files that are needed (about 160 MB) into the repository's `graphics`
-folder. An icon without an image there is drawn
-as a placeholder; buildings show their icon in their box. `scripts/gamedata/missing-icons.md`
-lists the files still missing. These are Wube's graphics: check their terms before publishing
+folder. An icon without an image there is drawn as a placeholder;
+`scripts/gamedata/missing-icons.md` lists the files still missing.
+
+The images in `icons/`, `sprites/` and `graphics/` are Wube's graphics: check their terms before publishing
 them in the repository or an app.
 
 If fbe.teoxoy.com goes away, or to be independent of it:
@@ -258,4 +262,5 @@ Check Wube's terms before distributing the data yourself.
 | Native features (files, share, haptics...) | `packages/website/src/mobile/platform.ts` + a Capacitor plugin             |
 | Colours / layout of the touch UI           | `packages/website/src/mobile/mobile.css`                                   |
 | New Factorio version / game values         | `scripts/gamedata/` (regenerates `packages/editor/src/data/gamedata.json`) |
+| Images of the Space Age buildings          | `scripts/gamedata/import_sprites.py`                                       |
 | Placeholder drawings                       | `packages/editor/src/common/placeholders.ts`                               |

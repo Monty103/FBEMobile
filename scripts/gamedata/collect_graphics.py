@@ -1409,6 +1409,8 @@ __space-age__/graphics/entity/agricultural-tower/agricultural-tower-base-plant-m
 __space-age__/graphics/entity/agricultural-tower/agricultural-tower-base-shadow.lua
 __space-age__/graphics/entity/agricultural-tower/agricultural-tower-base.lua
 __space-age__/graphics/entity/agricultural-tower/agricultural-tower-base.png
+__space-age__/graphics/entity/agricultural-tower/agricultural-tower-crane-1-1.png
+__space-age__/graphics/entity/agricultural-tower/agricultural-tower-crane-1-2.png
 __space-age__/graphics/entity/agricultural-tower/agricultural-tower-crane-1-reflection.lua
 __space-age__/graphics/entity/agricultural-tower/agricultural-tower-crane-1-shadow.lua
 __space-age__/graphics/entity/agricultural-tower/agricultural-tower-crane-1.lua
@@ -1490,6 +1492,7 @@ __space-age__/graphics/entity/beam/tesla-body-6.lua
 __space-age__/graphics/entity/beam/tesla-head.lua
 __space-age__/graphics/entity/beam/tesla-tail.lua
 __space-age__/graphics/entity/big-mining-drill/East/big-mining-drill-E-integration.lua
+__space-age__/graphics/entity/big-mining-drill/East/big-mining-drill-E-integration.png
 __space-age__/graphics/entity/big-mining-drill/East/big-mining-drill-E-lamp.lua
 __space-age__/graphics/entity/big-mining-drill/East/big-mining-drill-E-output-particles.lua
 __space-age__/graphics/entity/big-mining-drill/East/big-mining-drill-E-output-particles.png
@@ -1516,6 +1519,7 @@ __space-age__/graphics/entity/big-mining-drill/East/big-mining-drill-E-top.png
 __space-age__/graphics/entity/big-mining-drill/East/big-mining-drill-E-wheels.lua
 __space-age__/graphics/entity/big-mining-drill/East/big-mining-drill-E-wheels.png
 __space-age__/graphics/entity/big-mining-drill/North/big-mining-drill-N-integration.lua
+__space-age__/graphics/entity/big-mining-drill/North/big-mining-drill-N-integration.png
 __space-age__/graphics/entity/big-mining-drill/North/big-mining-drill-N-lamp.lua
 __space-age__/graphics/entity/big-mining-drill/North/big-mining-drill-N-output-particles.lua
 __space-age__/graphics/entity/big-mining-drill/North/big-mining-drill-N-output-particles.png
@@ -1540,6 +1544,7 @@ __space-age__/graphics/entity/big-mining-drill/North/big-mining-drill-N-top.png
 __space-age__/graphics/entity/big-mining-drill/North/big-mining-drill-N-wheels.lua
 __space-age__/graphics/entity/big-mining-drill/North/big-mining-drill-N-wheels.png
 __space-age__/graphics/entity/big-mining-drill/South/big-mining-drill-S-integration.lua
+__space-age__/graphics/entity/big-mining-drill/South/big-mining-drill-S-integration.png
 __space-age__/graphics/entity/big-mining-drill/South/big-mining-drill-S-lamp.lua
 __space-age__/graphics/entity/big-mining-drill/South/big-mining-drill-S-output-particles.lua
 __space-age__/graphics/entity/big-mining-drill/South/big-mining-drill-S-output-particles.png
@@ -1564,6 +1569,7 @@ __space-age__/graphics/entity/big-mining-drill/South/big-mining-drill-S-top.png
 __space-age__/graphics/entity/big-mining-drill/South/big-mining-drill-S-wheels.lua
 __space-age__/graphics/entity/big-mining-drill/South/big-mining-drill-S-wheels.png
 __space-age__/graphics/entity/big-mining-drill/West/big-mining-drill-W-integration.lua
+__space-age__/graphics/entity/big-mining-drill/West/big-mining-drill-W-integration.png
 __space-age__/graphics/entity/big-mining-drill/West/big-mining-drill-W-lamp.lua
 __space-age__/graphics/entity/big-mining-drill/West/big-mining-drill-W-output-particles.lua
 __space-age__/graphics/entity/big-mining-drill/West/big-mining-drill-W-output-particles.png
@@ -1699,6 +1705,7 @@ __space-age__/graphics/entity/cargo-hubs/hatches/platform-upper-hatch-pod-emissi
 __space-age__/graphics/entity/cargo-hubs/hatches/shared-bay-hatch-emission.lua
 __space-age__/graphics/entity/cargo-hubs/hatches/shared-bay-hatch-shadow.lua
 __space-age__/graphics/entity/cargo-hubs/hatches/shared-bay-hatch.lua
+__space-age__/graphics/entity/cargo-hubs/hatches/shared-bay-hatch.png
 __space-age__/graphics/entity/cargo-hubs/hatches/shared-cargo-bay-pod-emission.lua
 __space-age__/graphics/entity/cargo-hubs/hubs/cockpit/space-platform-hub-cockpit-A-1-1.lua
 __space-age__/graphics/entity/cargo-hubs/hubs/cockpit/space-platform-hub-cockpit-A-1-2.lua
@@ -2032,6 +2039,7 @@ __space-age__/graphics/entity/heating-tower/heating-tower-glow.lua
 __space-age__/graphics/entity/heating-tower/heating-tower-main.lua
 __space-age__/graphics/entity/heating-tower/heating-tower-main.png
 __space-age__/graphics/entity/heating-tower/heating-tower-pipes-disconnected.lua
+__space-age__/graphics/entity/heating-tower/heating-tower-pipes-disconnected.png
 __space-age__/graphics/entity/heating-tower/heating-tower-pipes-heat-disconnected.lua
 __space-age__/graphics/entity/heating-tower/heating-tower-pipes-heat.lua
 __space-age__/graphics/entity/heating-tower/heating-tower-pipes.lua
@@ -2378,6 +2386,7 @@ __space-age__/graphics/entity/thruster/thruster-pipe-connection-4.png
 __space-age__/graphics/entity/thruster/thruster-remnants.lua
 __space-age__/graphics/entity/thruster/thruster.lua
 __space-age__/graphics/entity/turbo-splitter/turbo-splitter-east-top_patch.lua
+__space-age__/graphics/entity/turbo-splitter/turbo-splitter-east-top_patch.png
 __space-age__/graphics/entity/turbo-splitter/turbo-splitter-east.lua
 __space-age__/graphics/entity/turbo-splitter/turbo-splitter-east.png
 __space-age__/graphics/entity/turbo-splitter/turbo-splitter-north.lua
@@ -2385,6 +2394,7 @@ __space-age__/graphics/entity/turbo-splitter/turbo-splitter-north.png
 __space-age__/graphics/entity/turbo-splitter/turbo-splitter-south.lua
 __space-age__/graphics/entity/turbo-splitter/turbo-splitter-south.png
 __space-age__/graphics/entity/turbo-splitter/turbo-splitter-west-top_patch.lua
+__space-age__/graphics/entity/turbo-splitter/turbo-splitter-west-top_patch.png
 __space-age__/graphics/entity/turbo-splitter/turbo-splitter-west.lua
 __space-age__/graphics/entity/turbo-splitter/turbo-splitter-west.png
 __space-age__/graphics/entity/turbo-transport-belt/turbo-transport-belt.png

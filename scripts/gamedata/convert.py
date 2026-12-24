@@ -443,9 +443,10 @@ ENTITY_GRAPHICS = (
     'base_picture', 'hand_base_picture', 'hand_open_picture', 'hand_closed_picture',
     'platform_picture', 'folded_animation', 'prepared_animation', 'horizontal_animation',
     'vertical_animation', 'chargable_graphics', 'connection_patches_connected',
+    'connection_patches_disconnected', 'structure_patch', 'integration_patch',
     'heat_lower_layer_picture', 'lower_layer_picture', 'fluid_box', 'output_fluid_box',
     'fluid_boxes', 'input_fluid_box', 'energy_source', 'on_animation', 'off_animation',
-    'base_animation', 'circuit_connector',
+    'base_animation', 'circuit_connector', 'hatch_definitions',
 )
 
 
@@ -488,6 +489,8 @@ def needed_graphics(raw, graphics_requires, out, icon_sources):
             proto = next((raw[t][name] for t in raw if name in raw[t] and 'collision_box' in raw[t][name]), {})
             for k in ENTITY_GRAPHICS:
                 sprites(proto.get(k))
+            # (only the top of the crane is drawn)
+            sprites(((proto.get('crane') or {}).get('parts') or [{}])[0].get('rotated_sprite'))
     return sorted(f for f in files if '/graphics/' in f)
 
 

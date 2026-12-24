@@ -219,14 +219,12 @@ const TEMPLATE = `
             library in one book string.</li>
         <li><b>Quality:</b> select an entity or an area and tap ${icons.quality} Quality to set the
             quality of the buildings, of their modules and of their recipes. Rates count it.</li>
-        <li><b>Space Age:</b> its buildings are drawn as labelled boxes, since their graphics
-            aren't public.</li>
         <li><b>Import / export:</b> open the menu ${icons.menu}.</li>
     </ul>
     <p class="m-note">Based on the open-source Factorio Blueprint Editor by Teoxoy (MIT license).
         All art assets, spritesheets and other Factorio game data belong to Wube Software Ltd
-        and are not for redistribution. The graphics are loaded from the internet and not included
-        in this app; the 2.1, Quality and Space Age game values come from the prototype definitions
+        and are not for redistribution. The base game's graphics are loaded from the internet; this
+        app includes icons and the images of the Space Age buildings. The 2.1, Quality and Space Age game values come from the prototype definitions
         Wube publishes for calculators and references.</p>
 </section>
 `

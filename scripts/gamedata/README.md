@@ -52,6 +52,28 @@ letter case, with or without the `graphics` folder level).
 The last step only updates `missing-icons.md`. The icons fbe.teoxoy.com does have are copied as
 well, to `icons/__<mod>__/graphics/...`; the editor uses those first, since the game's are newer.
 
+### Building images
+
+`import_sprites.py` cuts the images of the new buildings out of the game's graphics, into
+`packages/editor/src/data/sprites/`. The game's files are animations with up to hundreds of
+frames; only the still frames the editor shows are kept, as WebP.
+
+```sh
+.venv/bin/python scripts/gamedata/import_sprites.py raw.json graphics data.json
+```
+
+It also writes `sprites.json`, which the editor merges into the prototypes of the buildings:
+
+- **Most buildings** get `fbe_sprites`: the layers to draw in each direction. The function for each
+  prototype type is in `LAYERS`; pipes that depend on the recipe have `fbe_if`.
+- **Belts, inserters and the heating tower** get the prototype's own graphics keys, for the draw
+  functions the editor already has (`OWN_FUNCTION`).
+- Pipe covers, pipe pictures and circuit connectors.
+
+Left out on purpose: shadows and glows (the editor doesn't draw them), the arm of the agricultural
+tower (it would cover the buildings around it), and the parts of the asteroid collector under the
+edge of a space platform. A building without sprites is drawn as a labelled box.
+
 `defines.json` is the `defines` table of the game (the `defines` key of the editor's `data.json`).
 `load_prototypes.py` may report an error for `space-age/prototypes/ambient-sounds.lua` (sounds
 only, not needed).
@@ -64,7 +86,8 @@ only, not needed).
 - **Buildings the editor already draws** (from fbe.teoxoy.com) get their 2.1 game values (speeds,
   power, module slots, quality fields...).
 - **New buildings** (listed in `NEW_ENTITIES`) are added without graphics and marked
-  `"fbe_placeholder": true`; the editor draws them as labelled boxes.
+  `"fbe_placeholder": true`; their images come from `import_sprites.py`, else the editor draws
+  them as labelled boxes.
 - **Icons**: a prototype's own icon if fbe.teoxoy.com has the file, else the base game's icon of
   the same name, else its own icon with the missing files renamed to `__fbe__/icon/<file>.png`.
   The editor uses `packages/editor/src/data/icons/<file>.png` for those if it is there, else it
@@ -78,5 +101,5 @@ only, not needed).
 - Also writes `qualities`, `resources` (mining time, results, required fluid) and `plants`
   (growth time, results) for Rates.
 
-To support another building, add it to `NEW_ENTITIES` and, if Rates should count it in a special
+To support another building, add it to `NEW_ENTITIES`, run `import_sprites.py` again and, if Rates should count it in a special
 way, to `packages/editor/src/core/rates.ts`.

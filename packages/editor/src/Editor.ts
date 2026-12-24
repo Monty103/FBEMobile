@@ -137,7 +137,17 @@ export class Editor {
                           }
                       )
                     : undefined,
-            ]).then(([base, expansion]) => loadData(base, expansion)),
+                // Graphics of the new buildings (they are labelled boxes without them)
+                config.expansion
+                    ? import('./data/sprites/sprites.json').then(
+                          m => m.default as unknown as Record<string, object>,
+                          err => {
+                              console.error('Space Age graphics not loaded', err)
+                              return undefined
+                          }
+                      )
+                    : undefined,
+            ]).then(([base, expansion, sprites]) => loadData(base, expansion, sprites)),
             app.init({
                 canvas,
                 preference: 'webgpu',

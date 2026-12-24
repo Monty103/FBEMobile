@@ -2,9 +2,9 @@ import { Texture } from 'pixi.js'
 import FD, { getEntitySize, getPossibleRotations } from '../core/factorioData'
 
 /**
- * Wube doesn't publish the graphics of Space Age (and of icons that the base game data doesn't
- * have), so the editor draws stand-ins: buildings are boxes of their size with their name and
- * direction, icons are tiles with the initials of the name.
+ * Stand-ins for graphics that neither the base game data nor src/data has: buildings are boxes of
+ * their size with their name and direction (the ones with images are in sprites.ts), icons are
+ * tiles with the initials of the name.
  *
  * Their file names are made up and start with `__fbe__/`:
  * - `__fbe__/icon/<file>.png`: a game icon file that fbe.teoxoy.com doesn't have (set by
@@ -350,7 +350,7 @@ function later(t: Texture, url: string, draw: (img: HTMLImageElement) => void): 
     )
 }
 
-/** The texture of a placeholder file name or of an icon with an image (see the top of this file), `size` px wide */
+/** The texture (`size` px wide) of a placeholder file name, or of an icon with an image */
 export function placeholderTexture(path: string, size = 64): Texture {
     const rest = (isPlaceholderFile(path) ? path.slice(PLACEHOLDER_PREFIX.length) : path).replace(
         /\.png$/,

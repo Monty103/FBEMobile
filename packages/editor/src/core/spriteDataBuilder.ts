@@ -159,6 +159,51 @@ function getSpriteData(data: IDrawData): readonly ExtendedSpriteData[] {
     return generator(data)
 }
 
+/** What scripts/gamedata/import_sprites.py adds to the new buildings */
+interface IImportedSprites {
+    /** Layers by direction (only 0 if they are always the same) */
+    fbe_sprites?: Record<number, (SpriteData & { fbe_if?: 'input' | 'output' })[]>
+    fluid_boxes?: { fbe_pipe_pictures?: Record<string, SpriteData[]> }[]
+}
+
+/** Draws a building with the layers in data/sprites/sprites.json, and its pipes */
+function draw_imported_sprites(
+    e: EntityWithOwnerPrototype
+): (data: IDrawData) => readonly SpriteData[] {
+    const sprites = (e as IImportedSprites).fbe_sprites
+    return (data: IDrawData) => {
+        const dir = data.dir ?? 0
+        const isUsed = (kind: string): boolean =>
+            kind === 'input' ? data.assemblerHasFluidInputs : data.assemblerHasFluidOutputs
+        const layers = (sprites[dir] ?? sprites[0]).filter(l => !l.fbe_if || isUsed(l.fbe_if))
+
+        const behind: SpriteData[] = []
+        const front: SpriteData[] = []
+        if (isCraftingMachine(e)) {
+            for (const fb of getFluidBoxes(
+                e,
+                data.assemblerHasFluidInputs || data.assemblerHasFluidOutputs
+            )) {
+                const pictures = (fb as IImportedSprites['fluid_boxes'][number]).fbe_pipe_pictures
+                if (!pictures || !isUsed(fb.production_type)) continue
+                for (const conn of fb.pipe_connections) {
+                    const connDir = (dir + conn.direction) % 16
+                    const name = util.getDirName(connDir)
+                    const pos = util.sumprod(
+                        util.rotatePointBasedOnDir(conn.position, dir),
+                        util.rotatePointBasedOnDir([0, -1], connDir)
+                    )
+                    const order =
+                        fb.secondary_draw_orders?.[name as 'north'] ?? fb.secondary_draw_order ?? 1
+                    const list = order < 0 ? behind : front
+                    list.push(...pictures[name].map(l => addToShift(pos, util.duplicate(l))))
+                }
+            }
+        }
+        return [...behind, ...layers, ...front]
+    }
+}
+
 function generateConnection(e: EntityWithOwnerPrototype, data: IDrawData): readonly SpriteData[] {
     if (!data.generateConnector) return []
     const isLoaderInputting = () => data.dirType === 'input'
@@ -230,6 +275,8 @@ function generateCovers(e: EntityWithOwnerPrototype, data: IDrawData): readonly 
         ) {
             continue
         }
+        // (e.g. the plasma connections of fusion reactors)
+        if (!fb.pipe_covers) continue
         for (const connection of fb.pipe_connections) {
             if (
                 !(
@@ -658,6 +705,7 @@ function getAnimation(a: Animation4Way, dir: number): Animation {
 function generateGraphics(
     e: EntityWithOwnerPrototype
 ): undefined | ((data: IDrawData) => readonly SpriteData[]) {
+    if ((e as IImportedSprites).fbe_sprites) return draw_imported_sprites(e)
     switch (e.type) {
         case 'accumulator':
             return draw_accumulator(e as AccumulatorPrototype)
