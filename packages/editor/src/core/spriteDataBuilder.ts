@@ -170,6 +170,8 @@ function getSpriteData(data: IDrawData): readonly ExtendedSpriteData[] {
 interface IImportedSprites {
     /** Layers by direction (only 0 if they are always the same) */
     fbe_sprites?: Record<number, (SpriteData & { fbe_if?: 'input' | 'output' })[]>
+    /** Cargo bays on a space platform */
+    fbe_platform_sprites?: Record<number, SpriteData[]>
     fluid_boxes?: { fbe_pipe_pictures?: Record<string, SpriteData[]> }[]
 }
 
@@ -177,7 +179,7 @@ interface IImportedSprites {
 function draw_imported_sprites(
     e: EntityWithOwnerPrototype
 ): (data: IDrawData) => readonly SpriteData[] {
-    const sprites = (e as IImportedSprites).fbe_sprites
+    const { fbe_sprites: sprites, fbe_platform_sprites: platform } = e as IImportedSprites
     return (data: IDrawData) => {
         const dir = data.dir ?? 0
         const isUsed = (kind: string): boolean =>
@@ -207,7 +209,11 @@ function draw_imported_sprites(
                 }
             }
         }
-        if (e.type === 'cargo-bay') return withCargoConnections(layers, 4, data)
+        if (e.type === 'space-platform-hub') return withCargoConnections(layers, 8, data, true)
+        if (e.type === 'cargo-bay') {
+            const onPlatform = !!platform && !!data.positionGrid?.isOnPlatform(data.position)
+            return withCargoConnections(onPlatform ? platform[0] : layers, 4, data, onPlatform)
+        }
         return [...behind, ...layers, ...front]
     }
 }
@@ -1003,9 +1009,12 @@ const CARGO_LAYERS = [
     'lower-object-overlay',
     'object-under',
     'object',
-    'above-inserters',
     'cargo-hatch',
+    'above-inserters',
 ]
+
+/** The types of buildings that connect to each other */
+const CARGO_TYPES = ['cargo-bay', 'cargo-landing-pad', 'space-platform-hub']
 
 type Layer = SpriteData & { render_layer?: string }
 
@@ -1019,9 +1028,15 @@ function getLayers(a: unknown, render_layer = 'object'): Layer[] {
  * The walls around cargo bays and landing pads, and the bridges between touching ones. Each piece
  * fills a cell of 2x2 tiles of the building; which one depends on the cells next to it.
  */
-function getCargoConnections(size: number, data: IDrawData): { y: number; layers: Layer[] }[] {
-    const pad = FD.entities['cargo-landing-pad'] as CargoLandingPadPrototype
-    const connections = pad?.graphics_set.connections as unknown as Record<string, unknown[]>
+function getCargoConnections(
+    size: number,
+    data: IDrawData,
+    onPlatform: boolean
+): { y: number; layers: Layer[] }[] {
+    // (scripts/gamedata/import_sprites.py gives the hub's the same names)
+    const owner = FD.entities[onPlatform ? 'space-platform-hub' : 'cargo-landing-pad']
+    const connections = (owner as CargoLandingPadPrototype)?.graphics_set
+        ?.connections as unknown as Record<string, unknown[]>
     if (!connections) return []
 
     const pos = data.position ?? { x: 0, y: 0 }
@@ -1030,19 +1045,25 @@ function getCargoConnections(size: number, data: IDrawData): { y: number; layers
     const at = (x: number, y: number): unknown => {
         if (Math.abs(x) < half && Math.abs(y) < half) return data
         const e = data.positionGrid?.getEntityAtPosition({ x: pos.x + x, y: pos.y + y })
-        return e?.type === 'cargo-bay' || e?.type === 'cargo-landing-pad' ? e : undefined
+        return e && CARGO_TYPES.includes(e.type) ? e : undefined
     }
 
     const pieces: { y: number; layers: Layer[] }[] = []
     const add = (name: string, x: number, y: number): void => {
         const variations = connections[name]
-        const n = Math.abs(Math.round((pos.x + x) / 2) + Math.round((pos.y + y) / 2) * 3)
+        const cell = [Math.floor((pos.x + x) / 2), Math.floor((pos.y + y) / 2)].map(Math.abs)
+        const random = (cell[0] * 7 + cell[1] * 13) % 5
+        // Along straight walls two kinds of pieces take turns, with half of the variations each
+        const n = name.endsWith('_wall')
+            ? (cell[name === 'left_wall' || name === 'right_wall' ? 1 : 0] % 2) + random * 2
+            : random
         const layers = getLayers(variations[n % variations.length])
         pieces.push({ y, layers: layers.map(l => addToShift([x, y], l)) })
     }
 
     for (let y = 1 - half; y < half; y += 2) {
         for (let x = 1 - half; x < half; x += 2) {
+            // (the same as `tileset_mapping` in the game, buildings are at least 2 cells wide)
             const v = !at(x, y - 2) ? 'top' : !at(x, y + 2) ? 'bottom' : ''
             const h = !at(x - 2, y) ? 'left' : !at(x + 2, y) ? 'right' : ''
             if (v && h) add(`${v}_${h}_outer_corner`, x, y)
@@ -1079,9 +1100,10 @@ function getCargoConnections(size: number, data: IDrawData): { y: number; layers
 function withCargoConnections(
     building: readonly Layer[],
     size: number,
-    data: IDrawData
+    data: IDrawData,
+    onPlatform = false
 ): ExtendedSpriteData[] {
-    const pieces = getCargoConnections(size, data)
+    const pieces = getCargoConnections(size, data, onPlatform)
     return [
         ...pieces.filter(p => p.y < 0).flatMap(p => p.layers),
         ...building,

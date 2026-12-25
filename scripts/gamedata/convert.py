@@ -29,16 +29,19 @@ ICON_SOURCES = os.path.join(HERE, 'icon-sources.json')
 # The script that copies the graphics the editor needs out of the game (its list is written here)
 COLLECT_SCRIPT = os.path.join(HERE, 'collect_graphics.py')
 
-# Space Age buildings that can be in a blueprint. Vehicles, robots, plants and the platform hub
-# can't; elevated rails are drawn by the editor from its own dummy entities.
+# Space Age buildings that can be in a blueprint. Vehicles, robots and plants can't; elevated
+# rails are drawn by the editor from its own dummy entities.
 NEW_ENTITIES = [
     'agricultural-tower', 'asteroid-collector', 'big-mining-drill', 'biochamber', 'biolab',
     'captive-biter-spawner', 'cargo-bay', 'crusher', 'cryogenic-plant', 'electromagnetic-plant',
     'foundry', 'fusion-generator', 'fusion-reactor', 'heating-tower', 'lightning-collector',
     'lightning-rod', 'railgun-turret', 'recycler', 'rocket-turret', 'stack-inserter',
     'tesla-turret', 'thruster', 'turbo-splitter', 'turbo-transport-belt', 'turbo-underground-belt',
-    'turbo-loader',
+    'turbo-loader', 'landing-pad-unloading-bay', 'space-platform-hub',
 ]
+# Space Age tiles: only the floor of space platforms (the editor can't load a blueprint with a
+# tile that it doesn't know)
+NEW_TILES = ['space-platform-foundation']
 
 # Game values of entities that the editor and the rate calculator read. Entities from data.json
 # get these from 2.1; everything else (graphics, fluid box layout, wire points) stays as it was.
@@ -249,11 +252,16 @@ def main(raw_path, fbe_path, out_path):
         entities[name] = e
 
     # ---- Items ----
-    tiles = set(fbe['tiles'])
+    tiles = {}
+    for name in NEW_TILES:
+        t = raw['tile'][name]
+        tiles[name] = {k: t[k] for k in ('type', 'name', 'order', 'subgroup', 'minable')}
+        tiles[name]['localised_name'] = label(name)
     items = {}
     for name, p in all_items.items():
         old = fbe['items'].get(name)
-        if p.get('hidden') and not old:
+        # (the hub is hidden, but its icon is needed)
+        if p.get('hidden') and not old and name not in NEW_ENTITIES:
             continue
         i = with_icon(p, old)
         if old:
@@ -261,9 +269,9 @@ def main(raw_path, fbe_path, out_path):
             for k in ('rails', 'place_result', 'place_as_tile'):
                 if k in old:
                     i[k] = old[k]
-        # Tiles of Space Age aren't in the editor (no graphics)
+        # The other tiles of Space Age aren't in the editor
         pat = i.get('place_as_tile')
-        if pat and pat.get('result') not in tiles:
+        if pat and pat.get('result') not in {**fbe['tiles'], **tiles}:
             del i['place_as_tile']
         items[name] = i
     # Items of the base game data that 2.1 doesn't have anymore stay (old blueprints use them)
@@ -418,6 +426,7 @@ def main(raw_path, fbe_path, out_path):
         'signals': signals,
         'recipes': recipes,
         'entities': entities,
+        'tiles': tiles,
         'qualities': qualities,
         'inventoryLayout': layout,
         'resources': resources(raw),
@@ -446,7 +455,8 @@ ENTITY_GRAPHICS = (
     'connection_patches_disconnected', 'structure_patch', 'integration_patch',
     'heat_lower_layer_picture', 'lower_layer_picture', 'fluid_box', 'output_fluid_box',
     'fluid_boxes', 'input_fluid_box', 'energy_source', 'on_animation', 'off_animation',
-    'base_animation', 'circuit_connector', 'hatch_definitions',
+    'base_animation', 'circuit_connector', 'hatch_definitions', 'platform_graphics_set',
+    'cargo_station_parameters',
 )
 
 
@@ -491,7 +501,13 @@ def needed_graphics(raw, graphics_requires, out, icon_sources):
                 sprites(proto.get(k))
             # (only the top of the crane is drawn)
             sprites(((proto.get('crane') or {}).get('parts') or [{}])[0].get('rotated_sprite'))
+    files.update(tile_picture(raw, name)['picture'] for name in out['tiles'])
     return sorted(f for f in files if '/graphics/' in f)
+
+
+def tile_picture(raw, name):
+    """The picture of a tile that the editor uses: the variants that are one tile big"""
+    return next(v for v in raw['tile'][name]['variants']['main'] if v.get('size', 1) == 1)
 
 
 def write_collect_list(needed):

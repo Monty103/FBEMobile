@@ -7,6 +7,13 @@ import { EntitySprite } from './EntitySprite'
 import { VisualizationArea } from './VisualizationArea'
 import { CursorBoxSpecification } from 'factorio:prototype'
 
+const CARGO_BUILDINGS = [
+    'cargo-bay',
+    'cargo-landing-pad',
+    'landing-pad-unloading-bay',
+    'space-platform-hub',
+]
+
 export class EntityContainer {
     public static readonly mappings: Map<number, EntityContainer> = new Map()
 
@@ -173,8 +180,8 @@ export class EntityContainer {
                 updates: ['stone-wall', 'gate', 'legacy-straight-rail', 'straight-rail'],
             },
             {
-                is: ['cargo-bay', 'cargo-landing-pad'],
-                updates: ['cargo-bay', 'cargo-landing-pad'],
+                is: CARGO_BUILDINGS,
+                updates: CARGO_BUILDINGS,
             },
         ]
 
@@ -312,7 +319,11 @@ export class EntityContainer {
                 .filter(e => e.type === 'gate')
                 .forEach(entity => EntityContainer.mappings.get(entity.entityNumber).redraw())
         } else {
-            const entities = G.bp.entityPositionGrid.getSurroundingEntities(area)
+            // Cargo bays look different on a space platform: wherever they are if it has a hub
+            const entities =
+                this.m_Entity.type === 'space-platform-hub'
+                    ? G.bp.entities.valuesArray().filter(e => e !== this.m_Entity)
+                    : G.bp.entityPositionGrid.getSurroundingEntities(area)
 
             // We need to update a larger area because belt endings might change
             if (

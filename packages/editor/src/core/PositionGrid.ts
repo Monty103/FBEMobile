@@ -69,6 +69,15 @@ export class PositionGrid {
         }
     }
 
+    /** If a building here is on a space platform: on its floor, or in a blueprint with its hub */
+    public isOnPlatform(position: IPoint): boolean {
+        const [x, y] = [Math.floor(position.x) + 0.5, Math.floor(position.y) + 0.5]
+        return (
+            this.bp.tiles.get(`${x},${y}`)?.name === 'space-platform-foundation' ||
+            this.bp.entities.valuesArray().some(e => e.type === 'space-platform-hub')
+        )
+    }
+
     public getConnectionPointAtPosition(position: IPoint, color: string): IConnectionPoint {
         const entity = this.getEntityAtPosition(position)
         if (entity === undefined) return undefined

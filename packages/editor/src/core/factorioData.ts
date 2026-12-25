@@ -631,6 +631,8 @@ export function getPossibleRotations(
         case 'locomotive':
         case 'display-panel':
             return [0, 4, 8, 12]
+        case 'cargo-bay':
+            return (e as { has_direction?: boolean }).has_direction ? [0, 4, 8, 12] : []
         case 'storage-tank':
         case 'fusion-reactor': {
             const e_resolved = e as StorageTankPrototype | FusionReactorPrototype
@@ -828,6 +830,7 @@ export interface IExpansionData {
     recipes: Record<string, RecipePrototype>
     /** Patches of game values for entities of the base data, whole entities for new ones */
     entities: Record<string, Record<string, unknown>>
+    tiles?: Record<string, Record<string, unknown>>
     qualities: Record<string, IQuality>
     inventoryLayout: InventoryLayoutGroup[]
     resources: Record<string, IResource>
@@ -976,6 +979,14 @@ function mergeExpansion(x: IExpansionData, sprites: Record<string, object>): voi
         entities[name] = e as unknown as EntityWithOwnerPrototype
     }
     FD.entities = entities
+
+    const tiles = { ...FD.tiles }
+    for (const [name, tile] of Object.entries(x.tiles ?? {})) {
+        // (without a picture of it: concrete)
+        const { variants } = (sprites[name] ?? tiles.concrete) as TilePrototype
+        tiles[name] = { ...tile, variants } as unknown as TilePrototype
+    }
+    FD.tiles = tiles
 }
 
 export default FD

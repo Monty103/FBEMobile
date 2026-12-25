@@ -17,6 +17,9 @@ its prototype:
 - the prototype's own graphics keys for buildings that the editor's draw functions already know
   how to draw (belts, inserters, reactors), with their file names changed.
 - circuit connectors, pipe covers and pipe pictures.
+- fbe_platform_sprites: how cargo bays look on a space platform, and graphics_set.connections of
+  the platform hub: the walls around the hub and the bays there.
+- variants for the tiles.
 
 Files that fbe.teoxoy.com has and the graphics folder doesn't are used from there.
 Needs Pillow (pip install pillow).
@@ -29,6 +32,7 @@ from concurrent.futures import ProcessPoolExecutor
 
 from PIL import Image
 
+from convert import tile_picture
 from import_graphics import game_file, mod_folders
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -224,12 +228,57 @@ def asteroid_collector(sp, p, d, i):
     return sp.layers(gs['below_arm_pictures'], i // 2) + sp.layers(of_dir(gs['animation'], d))
 
 
-def cargo_bay(sp, p, d, i):
-    # The editor adds the walls around it (withCargoConnections), which go between these layers
-    *bay, front = [sp.layers(x, render_layer=x['render_layer']) for x in p['graphics_set']['picture']]
-    hatches = [l for h in p['hatch_definitions']
-               for l in sp.layers(h['hatch_graphics'], 0, h['offset'], render_layer='cargo-hatch')]
-    return [l for x in bay for l in x] + hatches + front
+def cargo_layers(sp, pictures, hatches):
+    """The layers of a cargo building. The editor puts the walls (withCargoConnections) between
+    them, so they need their render_layer. Hatches: (layer, back), the pictures that cover them,
+    then (layer, front)"""
+    pictures = [(x['render_layer'], sp.layers(x, render_layer=x['render_layer'])) for x in pictures]
+    covers = ('cargo-hatch', 'above-inserters')
+    back, front = ([l for layer, a, shift in side for l in sp.layers(a, 0, shift, render_layer=layer)]
+                   for side in hatches)
+    return [l for k, ls in pictures if k not in covers for l in ls] + back \
+        + [l for k, ls in pictures if k in covers for l in ls] + front
+
+
+def cargo_bay(sp, p, d, i, graphics='graphics_set'):
+    hatches = [('cargo-hatch', h['hatch_graphics'], h['offset']) for h in p.get('hatch_definitions') or []]
+    return cargo_layers(sp, of_dir(p[graphics]['picture'], d), (hatches, []))
+
+
+def platform_hub(sp, p, d, i):
+    # (graphics_set.animation: only the lights of the cockpit)
+    hatches = p['cargo_station_parameters']['giga_hatch_definitions']
+    return cargo_layers(sp, p['graphics_set']['picture'], [
+        [(h['hatch_render_layer_' + k], h['hatch_graphics_' + k], None) for h in hatches if 'hatch_graphics_' + k in h]
+        for k in ('back', 'front')])
+
+
+# The names of the wall pieces in the base game data of fbe.teoxoy.com, in the order of `tileset`
+WALLS = [
+    'top_wall', 'right_wall', 'bottom_wall', 'left_wall',
+    *(f'{v}_{h}_{kind}_corner' for kind in ('outer', 'inner') for v in ('top', 'bottom') for h in ('left', 'right')),
+]
+
+
+def cargo_connections(sp, c):
+    """The walls around cargo buildings, as in the base game data: { name: [variation] }. The
+    variations of straight walls take turns: the first of each kind for even cells, then for odd
+    ones, then the second ones"""
+    def piece(layers):
+        out = []
+        for l in layers:
+            for q in l.get('layers', [l]):
+                if q.get('draw_as_shadow') or q.get('draw_as_glow'):
+                    continue
+                # (one image with the whole sheet: there are 40 pieces of 4 layers)
+                name = sp.cut(q['filename'], 0, 0, q['width'] * 8, q['height'] * 5)
+                out.append({**{k: q[k] for k in ('x', 'y', 'width', 'height', 'shift', 'scale')},
+                            'filename': f'{PREFIX}{name}.webp', 'render_layer': l['render_layer']})
+        return out
+    out = {name: [piece(v) for n in range(len(cells[0])) for v in [cell[n] for cell in cells]]
+           for name, cells in zip(WALLS, c['tileset'])}
+    out.update({k: [piece(v) for v in c[k]] for k in c if k.startswith('bridge_')})
+    return out
 
 
 # How to get the layers of a building in a direction (name and index in DIRS), by type
@@ -246,6 +295,7 @@ LAYERS = {
     'lab': lambda sp, p, d, i: sp.layers(p['off_animation']),
     'lightning-attractor': lambda sp, p, d, i: sp.layers(p['chargable_graphics']['picture']),
     'mining-drill': crafting_machine,
+    'space-platform-hub': platform_hub,
     'thruster': crafting_machine,
 }
 
@@ -326,7 +376,8 @@ def rounded(v):
 
 def main(raw_path, root, base_path):
     raw = json.load(open(raw_path))['raw']
-    entities = json.load(open(os.path.join(DATA, 'gamedata.json')))['entities']
+    gamedata = json.load(open(os.path.join(DATA, 'gamedata.json')))
+    entities, tiles = gamedata['entities'], gamedata['tiles']
     online = set(re.findall(r'"(__[^"]+\.png)"', open(base_path).read()))
     sp = Sprites(root, online)
     out = {}
@@ -351,6 +402,10 @@ def main(raw_path, root, base_path):
         else:
             print(f'{name}: unknown type {p["type"]}, it stays a box', file=sys.stderr)
             continue
+        if 'platform_graphics_set' in p:
+            patch['fbe_platform_sprites'] = {0: cargo_bay(sp, p, 'north', 0, 'platform_graphics_set')}
+        if p['type'] == 'space-platform-hub':
+            patch['graphics_set'] = {'connections': cargo_connections(sp, p['graphics_set']['connections'])}
         for k in ('input_fluid_box', 'output_fluid_box'):
             if k in p and fluid_box(sp, p[k]):
                 patch[k] = fluid_box(sp, p[k])
@@ -360,10 +415,14 @@ def main(raw_path, root, base_path):
         if c:
             patch['circuit_connector'] = [connector(sp, x) for x in c] if isinstance(c, list) else connector(sp, c)
         out[name] = rounded(patch)
+    for name in tiles:
+        v = tile_picture(raw, name)
+        image = sp.cut(v['picture'], 0, 0, 64 * v['count'], 64)
+        out[name] = {'variants': {'main': [{'picture': f'{PREFIX}{image}.webp', 'count': v['count'], 'size': 1}]}}
     sp.write()
     json.dump(out, open(os.path.join(OUT, 'sprites.json'), 'w'), separators=(',', ':'), sort_keys=True)
     size = sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT))
-    print(f'{len(out)} buildings, {len(sp.images)} images, {size / 1e6:.1f} MB', file=sys.stderr)
+    print(f'{len(out) - len(tiles)} buildings, {len(tiles)} tiles, {len(sp.images)} images, {size / 1e6:.1f} MB', file=sys.stderr)
     for m in sorted(sp.missing):
         print(f'  not found: {m}', file=sys.stderr)
 

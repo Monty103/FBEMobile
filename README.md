@@ -212,17 +212,22 @@ with the scripts in `scripts/gamedata/` (see its README). It is merged over the 
 editor starts (turn it off with `configure({ expansion: false })`).
 
 **Building images**: fbe.teoxoy.com only has the base game's graphics, so the images of the new
-buildings are in `packages/editor/src/data/sprites/` (about 3 MB): still pictures cut out of the
+buildings are in `packages/editor/src/data/sprites/` (about 4 MB): still pictures cut out of the
 game's graphics with `scripts/gamedata/import_sprites.py`, and `sprites.json` with how to draw
 each building. Without them, the new buildings are **labelled placeholders** (a hatched box of the
 building's size with its name and direction) and the new items a coloured tile with their initials
 (`packages/editor/src/common/placeholders.ts`).
 Base game entities without a draw function (linked belts, burner generator...) get such a box too.
 
+**Space platforms**: blueprints with a platform hub and platform floor load and are drawn. Cargo
+bays get their platform look if the blueprint has a hub or they're on platform floor. The other
+Space Age tiles (foundation, ice platform, artificial and overgrowth soil) aren't supported yet:
+blueprints with them are rejected as modded.
+
 **Icon images**: the icons of Space Age, Quality and Elevated rails are 64×64 PNGs in
 `packages/editor/src/data/icons/`, copied from the game's graphics with
 `scripts/gamedata/import_graphics.py` (see its README). `scripts/gamedata/collect_graphics.py`
-copies just the game files that are needed (about 160 MB) into the repository's `graphics`
+copies just the game files that are needed (about 170 MB) into the repository's `graphics`
 folder. An icon without an image there is drawn as a placeholder;
 `scripts/gamedata/missing-icons.md` lists the files still missing.
 

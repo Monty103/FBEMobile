@@ -93,7 +93,8 @@ export class Entity extends EventEmitter<EntityEvents> {
     }
 
     public static getItemName(name: string): string {
-        return FD.entities[name].minable.result
+        // (the hub of a space platform can't be mined)
+        return FD.entities[name].minable?.result ?? name
     }
 
     public destroy(): void {
