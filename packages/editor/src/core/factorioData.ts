@@ -982,8 +982,9 @@ function mergeExpansion(x: IExpansionData, sprites: Record<string, object>): voi
 
     const tiles = { ...FD.tiles }
     for (const [name, tile] of Object.entries(x.tiles ?? {})) {
-        // (without a picture of it: concrete)
-        const { variants } = (sprites[name] ?? tiles.concrete) as TilePrototype
+        // (frozen tiles look like the normal ones; without a picture: concrete)
+        const look = (tile.thawed_variant as string) ?? name
+        const { variants } = (sprites[look] ?? tiles[look] ?? tiles.concrete) as TilePrototype
         tiles[name] = { ...tile, variants } as unknown as TilePrototype
     }
     FD.tiles = tiles

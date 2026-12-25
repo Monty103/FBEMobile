@@ -71,7 +71,7 @@ It also writes `sprites.json`, which the editor merges into the prototypes of th
 - Pipe covers, pipe pictures and circuit connectors.
 - **Cargo bays** also get `fbe_platform_sprites`, their look on a space platform, and the
   **platform hub** the wall pieces used there (`graphics_set.connections`).
-- **Tiles** get `variants` with their one-tile picture.
+- **Tiles** get `variants` with their one-tile pictures, or a pattern of 8×8 tiles.
 
 Left out on purpose: shadows and glows (the editor doesn't draw them), the arm of the agricultural
 tower (it would cover the buildings around it), and the parts of the asteroid collector under the
@@ -91,7 +91,8 @@ only, not needed).
 - **New buildings** (listed in `NEW_ENTITIES`) are added without graphics and marked
   `"fbe_placeholder": true`; their images come from `import_sprites.py`, else the editor draws
   them as labelled boxes.
-- **New tiles** (listed in `NEW_TILES`: the space platform floor) are added the same way.
+- **New tiles** (listed in `NEW_TILES`) are added the same way. The frozen versions of tiles are added
+  with their `thawed_variant`, whose picture the editor uses.
 - **Icons**: a prototype's own icon if fbe.teoxoy.com has the file, else the base game's icon of
   the same name, else its own icon with the missing files renamed to `__fbe__/icon/<file>.png`.
   The editor uses `packages/editor/src/data/icons/<file>.png` for those if it is there, else it

@@ -377,7 +377,8 @@ def rounded(v):
 def main(raw_path, root, base_path):
     raw = json.load(open(raw_path))['raw']
     gamedata = json.load(open(os.path.join(DATA, 'gamedata.json')))
-    entities, tiles = gamedata['entities'], gamedata['tiles']
+    entities = gamedata['entities']
+    tiles = [n for n, t in gamedata['tiles'].items() if 'thawed_variant' not in t]
     online = set(re.findall(r'"(__[^"]+\.png)"', open(base_path).read()))
     sp = Sprites(root, online)
     out = {}
@@ -417,8 +418,12 @@ def main(raw_path, root, base_path):
         out[name] = rounded(patch)
     for name in tiles:
         v = tile_picture(raw, name)
-        image = sp.cut(v['picture'], 0, 0, 64 * v['count'], 64)
-        out[name] = {'variants': {'main': [{'picture': f'{PREFIX}{image}.webp', 'count': v['count'], 'size': 1}]}}
+        # (a pattern: the first of its variations)
+        pattern = 'material_background' in raw['tile'][name]['variants']
+        w, h = (8, 8) if pattern else (v['count'], 1)
+        image = f"{PREFIX}{sp.cut(v['picture'], 0, v.get('y', 0), 64 * w, 64 * h)}.webp"
+        out[name] = {'variants': {'material_background': {'picture': image, 'count': 1}} if pattern else
+                     {'main': [{'picture': image, 'count': v['count'], 'size': 1}]}}
     sp.write()
     json.dump(out, open(os.path.join(OUT, 'sprites.json'), 'w'), separators=(',', ':'), sort_keys=True)
     size = sum(os.path.getsize(os.path.join(OUT, f)) for f in os.listdir(OUT))

@@ -220,14 +220,16 @@ building's size with its name and direction) and the new items a coloured tile w
 Base game entities without a draw function (linked belts, burner generator...) get such a box too.
 
 **Space platforms**: blueprints with a platform hub and platform floor load and are drawn. Cargo
-bays get their platform look if the blueprint has a hub or they're on platform floor. The other
-Space Age tiles (foundation, ice platform, artificial and overgrowth soil) aren't supported yet:
-blueprints with them are rejected as modded.
+bays get their platform look if the blueprint has a hub or they're on platform floor.
+
+**Floor tiles**: all tiles of Space Age that can be in a blueprint are supported (foundation, ice
+platform, artificial and overgrowth soil...). The frozen floors of Aquilo load too, but look like
+the normal ones.
 
 **Icon images**: the icons of Space Age, Quality and Elevated rails are 64×64 PNGs in
 `packages/editor/src/data/icons/`, copied from the game's graphics with
 `scripts/gamedata/import_graphics.py` (see its README). `scripts/gamedata/collect_graphics.py`
-copies just the game files that are needed (about 170 MB) into the repository's `graphics`
+copies just the game files that are needed (about 190 MB) into the repository's `graphics`
 folder. An icon without an image there is drawn as a placeholder;
 `scripts/gamedata/missing-icons.md` lists the files still missing.
 

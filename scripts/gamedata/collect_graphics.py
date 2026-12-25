@@ -2600,6 +2600,9 @@ __space-age__/graphics/sticker/jellynut-speed/whirl_front.lua
 __space-age__/graphics/sticker/yumako-regen/regen-front.lua
 __space-age__/graphics/sticker/yumako-regen/regen-ground.lua
 __space-age__/graphics/sticker/yumako-regen/regen.lua
+__space-age__/graphics/terrain/aquilo/ice-platform.png
+__space-age__/graphics/terrain/artificial-jellynut-soil.png
+__space-age__/graphics/terrain/artificial-yumako-soil.png
 __space-age__/graphics/terrain/craters/vulcanus/vulcanus-crater-section-lower-E.lua
 __space-age__/graphics/terrain/craters/vulcanus/vulcanus-crater-section-lower-N.lua
 __space-age__/graphics/terrain/craters/vulcanus/vulcanus-crater-section-lower-NE.lua
@@ -2624,6 +2627,9 @@ __space-age__/graphics/terrain/craters/vulcanus/vulcanus-crater-section-upper-S.
 __space-age__/graphics/terrain/craters/vulcanus/vulcanus-crater-section-upper-SE.lua
 __space-age__/graphics/terrain/craters/vulcanus/vulcanus-crater-section-upper-SW.lua
 __space-age__/graphics/terrain/craters/vulcanus/vulcanus-crater-section-upper-W.lua
+__space-age__/graphics/terrain/foundation/foundation.png
+__space-age__/graphics/terrain/overgrowth-jellynut-soil.png
+__space-age__/graphics/terrain/overgrowth-yumako-soil.png
 __space-age__/graphics/terrain/space-platform/space-platform-1x1.png
 __space-age__/graphics/terrain/space-platform/tile-animations/east-lights-top.lua
 __space-age__/graphics/terrain/space-platform/tile-animations/east-lights.lua

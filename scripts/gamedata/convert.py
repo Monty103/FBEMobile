@@ -39,9 +39,13 @@ NEW_ENTITIES = [
     'tesla-turret', 'thruster', 'turbo-splitter', 'turbo-transport-belt', 'turbo-underground-belt',
     'turbo-loader', 'landing-pad-unloading-bay', 'space-platform-hub',
 ]
-# Space Age tiles: only the floor of space platforms (the editor can't load a blueprint with a
-# tile that it doesn't know)
-NEW_TILES = ['space-platform-foundation']
+# Space Age tiles that can be in a blueprint (the editor can't load one with a tile that it
+# doesn't know). Their frozen versions on Aquilo, and those of the base game's tiles, are added too:
+# they have a `thawed_variant`, whose picture the editor uses.
+NEW_TILES = [
+    'space-platform-foundation', 'foundation', 'ice-platform', 'artificial-yumako-soil',
+    'artificial-jellynut-soil', 'overgrowth-yumako-soil', 'overgrowth-jellynut-soil',
+]
 
 # Game values of entities that the editor and the rate calculator read. Entities from data.json
 # get these from 2.1; everything else (graphics, fluid box layout, wire points) stays as it was.
@@ -253,9 +257,11 @@ def main(raw_path, fbe_path, out_path):
 
     # ---- Items ----
     tiles = {}
-    for name in NEW_TILES:
+    frozen = [n for n, t in raw['tile'].items() if t.get('thawed_variant') in {*fbe['tiles'], *NEW_TILES}]
+    for name in NEW_TILES + frozen:
         t = raw['tile'][name]
-        tiles[name] = {k: t[k] for k in ('type', 'name', 'order', 'subgroup', 'minable')}
+        tiles[name] = {k: t[k] for k in ('type', 'name', 'order', 'subgroup', 'minable', 'next_direction',
+                                         'thawed_variant') if k in t}
         tiles[name]['localised_name'] = label(name)
     items = {}
     for name, p in all_items.items():
@@ -269,7 +275,7 @@ def main(raw_path, fbe_path, out_path):
             for k in ('rails', 'place_result', 'place_as_tile'):
                 if k in old:
                     i[k] = old[k]
-        # The other tiles of Space Age aren't in the editor
+        # (only items that place a tile the editor knows)
         pat = i.get('place_as_tile')
         if pat and pat.get('result') not in {**fbe['tiles'], **tiles}:
             del i['place_as_tile']
@@ -501,12 +507,15 @@ def needed_graphics(raw, graphics_requires, out, icon_sources):
                 sprites(proto.get(k))
             # (only the top of the crane is drawn)
             sprites(((proto.get('crane') or {}).get('parts') or [{}])[0].get('rotated_sprite'))
-    files.update(tile_picture(raw, name)['picture'] for name in out['tiles'])
+    files.update(tile_picture(raw, n)['picture'] for n, t in out['tiles'].items() if 'thawed_variant' not in t)
     return sorted(f for f in files if '/graphics/' in f)
 
 
 def tile_picture(raw, name):
-    """The picture of a tile that the editor uses: the variants that are one tile big"""
+    """The picture of a tile that the editor uses: a pattern of 8x8 tiles, or else the variants that
+    are one tile big"""
+    if 'material_background' in raw['tile'][name]['variants']:
+        return raw['tile'][name]['variants']['material_background']
     return next(v for v in raw['tile'][name]['variants']['main'] if v.get('size', 1) == 1)
 
 
